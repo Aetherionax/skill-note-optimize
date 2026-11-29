@@ -1,0 +1,27 @@
+# 中间产物与成品：属于使用者的数据，不进仓库
+work/
+notes-v2/
+original/
+# 注意：不要忽略 templates/themes/，出图主题是仓库内容
+/themes/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 渲染临时文件与门禁产物（fixtures 里的示例图除外）
+.probe-*.html
+*.render.json
+render-summary.json
+!fixtures/**/*.png
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 编辑器
+.vscode/
+.idea/
+*.swp

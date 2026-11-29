@@ -1,0 +1,122 @@
+/* flow.css — 有先后顺序的过程类图。
+   适用：操作步骤、数据流向、请求链路、"从 A 到 B 中间发生了什么"。
+   核心约束：箭头方向必须与文字描述完全一致；每一步只放一个动作；
+             步骤数 >6 时改为两行或分组，禁止越画越宽。 */
+
+.flow-h {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+}
+.flow-h > .node { flex: 1; }
+.flow-h > .arrow {
+  flex: 0 0 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8b949e;
+  font-size: 17px;
+  user-select: none;
+}
+
+/* 竖向流程：步骤多、每步文字长时用 */
+.flow-v { display: flex; flex-direction: column; }
+.flow-v > .node { width: 100%; }
+.flow-v > .arrow {
+  align-self: center;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  color: #8b949e;
+  font-size: 16px;
+}
+
+.node {
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  background: #fff;
+  padding: 12px 13px;
+  min-width: 0;
+}
+.node > .n {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+.node > .n .idx {
+  flex: 0 0 auto;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #1f2328;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.node > .d { font-size: 12.5px; color: #424a53; }
+.node > .d code { font-size: 12px; }
+.node.terminal {
+  background: #0d1117;
+  border-color: #30363d;
+}
+.node.terminal > .n { color: #e6edf3; }
+.node.terminal > .n .idx { background: #e6edf3; color: #0d1117; }
+.node.terminal > .d {
+  color: #c9d1d9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.node.terminal > .d .cmt { color: #7d8590; }
+.node.terminal > .d .out { color: #8b949e; }
+.node.accent { background: #f0f7ff; border-color: #a3c7f0; }
+.node.danger { background: #fff5f5; border-color: #f0b8b8; }
+
+/* 分组容器：把若干步骤框成一个阶段 */
+.stage {
+  border: 1px solid #d8dee4;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fbfcfd;
+}
+.stage > .stage-h {
+  font-size: 12px;
+  font-weight: 700;
+  color: #59636e;
+  letter-spacing: .4px;
+  margin-bottom: 9px;
+  text-transform: uppercase;
+}
+
+/* 循环回指箭头（如 rebase 重放提交） */
+.loopback {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #59636e;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.loopback .arrow-mark {
+  flex: 1;
+  height: 1px;
+  background: repeating-linear-gradient(
+    90deg, #c2cbd3 0 6px, transparent 6px 11px);
+  position: relative;
+}
+.loopback .arrow-mark::before {
+  content: "↺";
+  position: absolute;
+  left: -2px;
+  top: -10px;
+  font-size: 13px;
+  color: #8b949e;
+}

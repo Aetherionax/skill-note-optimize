@@ -1,0 +1,63 @@
+/* concept.css — 关系/层级/组成类图。
+   适用：某概念由哪几部分组成、几个概念之间是什么关系、文件在磁盘上怎么分布。
+   不适用：有时间顺序的流程（用 flow）、有状态的迁移（用 state）、
+           有明确前后对比的（用 compare）、纯参数（用 table / 正文）。 */
+
+/* 层级堆叠：从外到内，用于"仓库包含什么" */
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.stack-layer {
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  padding: 11px 14px;
+  background: #fbfcfd;
+  position: relative;
+}
+.stack-layer > .h {
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.stack-layer > .b { font-size: 12.5px; color: #59636e; }
+.stack-layer.l1 { background: #f6f8fa; }
+.stack-layer.l2 { margin: 0 22px; background: #ffffff; }
+.stack-layer.l3 { margin: 0 44px; background: #f6f8fa; }
+
+/* 并列组成：几个部件平级 */
+.parts { display: flex; gap: 12px; align-items: stretch; }
+.part {
+  flex: 1;
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  padding: 12px;
+  background: #fff;
+  min-width: 0;
+}
+.part > .h { font-size: 13.5px; font-weight: 700; margin-bottom: 5px; }
+.part > .b { font-size: 12.5px; color: #59636e; }
+
+/* 概念对照：左边是什么，右边不是什么 —— 建立边界最快的方式 */
+.boundary { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.boundary .col { border-radius: 8px; padding: 13px 15px; }
+.boundary .is   { background: #f0fff4; border: 1px solid #a7d8b8; }
+.boundary .not  { background: #fff5f5; border: 1px solid #f0b8b8; }
+.boundary .col > .h { font-size: 13.5px; font-weight: 700; margin-bottom: 7px; }
+.boundary .col ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: #424a53; }
+.boundary .col li + li { margin-top: 4px; }
+
+/* 类比框：一个生活化类比 + 对应关系 */
+.analogy {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  margin-top: 14px;
+}
+.analogy .side {
+  border: 1px dashed #c2cbd3;
+  border-radius: 8px;
+  padding: 11px 13px;
+  font-size: 13px;
+  background: #fbfcfd;
+}
+.analogy .side > .h { font-weight: 700; margin-bottom: 3px; font-size: 13px; }
+.analogy .eq { font-size: 18px; color: #8b949e; }

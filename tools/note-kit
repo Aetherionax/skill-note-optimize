@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# note-kit — 学习笔记工具包的统一入口。
+# 解决一个真实问题：技能（SKILL.md）里写的是 tools/extract.py 这类相对路径，
+# 一旦在别的目录调用就找不到文件。本脚本把路径解析固定到工具包自身位置。
+#
+#   note-kit <子命令> [参数...]
+#   note-kit where            打印工具包位置与依赖检查
+#   note-kit extract ...      等同 python3 tools/extract.py ...
+#   note-kit chunk / figures / render / assemble / validate
+set -euo pipefail
+
+# 解析软链：脚本可能通过 ~/bin/note-kit 这类软链被调用，
+# 若直接取 dirname 会得到调用方目录，工具包路径就错了。
+SELF="${BASH_SOURCE[0]}"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in
+    /*) SELF="$LINK" ;;
+    *)  SELF="$(dirname "$SELF")/$LINK" ;;
+  esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+
+# 优先用 DSH 捆绑的 Python（带 Pillow / python-docx / python-pptx），
+# 退化到系统 python3。用户可用 NOTE_KIT_PYTHON 覆盖。
+PY="${NOTE_KIT_PYTHON:-}"
+if [ -z "$PY" ]; then
+  # 优先 DSH 捆绑的 Python（带 Pillow / python-docx / python-pptx），
+  # 用通配匹配，避免写死某个用户名下的绝对路径。
+  for c in \
+    "$HOME"/.dsh/dsh-runtimes/*/dependencies/python/bin/python3 \
+    "$HOME"/.dsh/dsh-runtimes/*/python/bin/python3
+  do
+    [ -x "$c" ] && PY="$c" && break
+  done
+fi
+[ -z "$PY" ] && PY="$(command -v python3 || true)"
+[ -z "$PY" ] && { echo "找不到 python3，可用 NOTE_KIT_PYTHON=<路径> 指定" >&2; exit 1; }
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+
+case "$cmd" in
+  where)
+    echo "工具包: $KIT"
+    echo "Python: $PY"
+    "$PY" - <<'PYEOF'
+import importlib, sys
+need = {"PIL": "图检与门禁", "docx": "docx 输入", "pptx": "pptx 输入", "openpyxl": "xlsx（可选）"}
+missing = []
+for mod, why in need.items():
+    try:
+        importlib.import_module(mod)
+        print(f"  OK    {mod:<10} {why}")
+    except ImportError:
+        print(f"  缺失  {mod:<10} {why}")
+        missing.append(mod)
+if "PIL" in missing:
+    print("\n缺少 Pillow，图检与出图门禁无法运行：pip install pillow")
+sys.exit(0)
+PYEOF
+    if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+      echo "  OK    Chrome     HTML→PNG 出图"
+    else
+      echo "  缺失  Chrome     出图需要，或用 DSH_CHROME=<路径> 指定"
+    fi
+    exit 0
+    ;;
+  extract)   exec "$PY" "$KIT/tools/extract.py" "$@" ;;
+  chunk)     exec "$PY" "$KIT/tools/chunk.py" "$@" ;;
+  figures|figure-metrics)
+             exec "$PY" "$KIT/tools/figure_metrics.py" "$@" ;;
+  render|render-figure)
+             exec "$PY" "$KIT/tools/render_figure.py" "$@" ;;
+  assemble)  exec "$PY" "$KIT/tools/assemble.py" "$@" ;;
+  validate)  exec "$PY" "$KIT/tools/validate.py" "$@" ;;
+  themes)
+    # 把主题复制到用户工作目录，供 work/html/ 里的图外链引用
+    dest="${1:-themes}"
+    mkdir -p "$dest" && cp "$KIT"/templates/themes/*.css "$dest"/
+    echo "主题已复制到 $dest/（base.css + concept/flow/compare）"
+    exit 0
+    ;;
+  help|-h|--help)
+    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    echo "未知子命令: $cmd" >&2
+    echo "可用: where | extract | chunk | figures | render | assemble | validate | themes" >&2
+    exit 2
+    ;;
+esac

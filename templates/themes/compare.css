@@ -1,0 +1,87 @@
+/* compare.css — 两两/多项对比图。
+   适用：两个命令的区别、两种方案取舍、改前改后、错误做法 vs 正确做法。
+   规则：左右两侧的行必须对齐到同一语义维度，否则读者无法横向比较。
+         维度名单独占一列，不允许只写"优点/缺点"这类空壳。 */
+
+.cmp {
+  display: grid;
+  grid-template-columns: 132px 1fr 1fr;
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.cmp > div {
+  padding: 9px 12px;
+  border-bottom: 1px solid #e7eaee;
+  min-width: 0;
+}
+.cmp > div:nth-child(3n+1) {
+  background: #f6f8fa;
+  font-weight: 700;
+  color: #424a53;
+  font-size: 12.5px;
+}
+.cmp .head {
+  background: #eef1f4 !important;
+  font-weight: 700;
+  font-size: 13px;
+  color: #1f2328;
+}
+.cmp .head.a { border-top: 3px solid #1f883d; }
+.cmp .head.b { border-top: 3px solid #bf8700; }
+.cmp .head.c { border-top: 3px solid #a40e26; }
+.cmp > div:nth-last-child(-n+3) { border-bottom: none; }
+
+/* 左右双栏：适合"错误做法 → 正确做法" */
+.beforeafter { display: grid; grid-template-columns: 1fr 46px 1fr; gap: 0; align-items: start; }
+.beforeafter .arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #8b949e;
+  font-size: 20px;
+}
+.ba-box {
+  border-radius: 8px;
+  padding: 12px 14px;
+  border: 1px solid #d8dee4;
+  background: #fff;
+  min-width: 0;
+}
+.ba-box.bad  { background: #fff5f5; border-color: #f0b8b8; }
+.ba-box.good { background: #f0fff4; border-color: #a7d8b8; }
+.ba-box > .h {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ba-box pre {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #1f2328;
+}
+.ba-box > .why { margin-top: 8px; font-size: 12px; color: #59636e; }
+
+/* 判定分支：if / else 决策图 */
+.decision { display: flex; flex-direction: column; gap: 8px; }
+.dq {
+  align-self: center;
+  background: #eef1f4;
+  border: 1px solid #c2cbd3;
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.dbranches { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.dbranch { border-top: 2px dashed #c2cbd3; padding-top: 10px; }
+.dbranch > .cond { font-size: 11.5px; color: #8b949e; margin-bottom: 5px; }
