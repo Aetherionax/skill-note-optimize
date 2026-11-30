@@ -11,6 +11,7 @@ T 标题     长度、装饰符、emoji、问句式标题、标题与内容不�
 C 内容     段落过长、句子过长、术语首次出现无解释、代码块无语言、代码块过长
 F 图       引用文件存在、caption、alt、编号连续、正文引用、孤立图
 L 链接     相对链接存在、外链格式
+N 噪声     元信息（面向谁/约定/读法）、说话式开场、空壳小节、骨架均匀、目录性指引
 X 交叉     大纲与正文一致、unit 覆盖、TOC 与标题一致
 
 用法
@@ -103,6 +104,9 @@ def check_structure(headings, blocks, path: Path):
         prev = h["level"]
     # 空章节
     for idx, h in enumerate(headings):
+        # 文档标题（唯一的 H1）本来就只承载书名，后面紧跟目录，不算空章节
+        if h["level"] == 1 and sum(1 for x in headings if x["level"] == 1) == 1:
+            continue
         nxt = headings[idx + 1]["line"] if idx + 1 < len(headings) else 10**9
         body = [b for b in blocks
                 if h["line"] < b["line"] < nxt and b["type"] in ("text", "code")]
@@ -321,6 +325,160 @@ def check_terms(text: str):
     return out
 
 
+# ---------------------------------------------------------------- 噪声检测
+# 这一组规则针对的不是"句子写得差"，而是"读者不关心、且占用了版面"的内容。
+# 判定依据：这类内容不描述主题本身，只描述"这份笔记怎么读、怎么约定、怎么组织"。
+
+META_PATTERNS = [
+    # (规则名, 正则, 为什么是噪声)
+    ("N-META-AUDIENCE", r"\*\*面向谁\*\*|^>\s*面向[：:]|目标读者是|读者应为|适合[^。\n]{0,10}阅读",
+     "交代读者画像。读者自己知道是谁，不需要被告知"),
+    ("N-META-CONVENTION", r"\*\*约定[一二三四五六]\*\*|^约定[一二三四五六]|全文用 `?\w+`? 作|本文统一使用",
+     "约定与命名规范。可在首次出现处直接说明，不必单列"),
+    ("N-META-READING", r"不要跳读|边读边(在)?终端|读三遍|答不出来就回到|建议先读|按顺序死磕",
+     "读法建议。属元指令，不提供主题信息"),
+    ("N-META-SELFREF", r"这份(笔记|教程|文档|材料)|本(笔记|教程|文档|文)将|本文用|本节的(目标|目的)是",
+     "笔记自指。读者要的是知识本身，不是这份材料的自我介绍"),
+    ("N-META-VERSION", r"命令与输出基于 ?Git ?2\.\d+|本文基于 ?\d+\.\d+|老版本.{0,20}没有",
+     "版本免责。具体命令处标注版本要求即可，不必前置声明"),
+]
+
+SPEECHY_OPEN = re.compile(
+    r"^(下面|接下来|那么|好了|OK[，,]?|首先我们|让我们|现在我们来|本节我们来|我们来看)")
+EMPTY_HEADINGS = {"延伸", "小结", "本章小结", "总结", "写在最后", "参考资料"}
+SKELETON_LABELS = {"为什么需要", "定义与边界", "最小可运行", "常用操作", "怎么用",
+                   "常见坑", "自测", "延伸", "小结", "是什么"}
+
+
+def check_noise(text: str, path: Path, headers: list[dict]):
+    """检测元信息、说话式开场、空壳小节、骨架均匀、目录性指引。"""
+    out = []
+    total = max(1, len(text))
+
+    # 1) 元信息：开篇集中出现的"关于这份笔记"的内容
+    for rule, pat, why in META_PATTERNS:
+        for m in re.finditer(pat, text, re.M):
+            line_no = text[:m.start()].count("\n") + 1
+            # 只看前 40%：后半段出现多半是具体说明，不算噪声
+            if m.start() / total < 0.4:
+                out.append(issue(rule, "P1", f"L{line_no}",
+                                 f"元信息：{m.group(0)[:30]}",
+                                 f"删掉。{why}；如确需说明，压成一行放代码块注释里"))
+
+    # 2) 说话式开场：每节第一句以"下面我们…"起头
+    for m in re.finditer(r"^(?:#{2,6}\s+[^\n]+)\n\n((?:>\s*[^\n]+\n\n)?)([^\n]{6,})", text, re.M):
+        first = m.group(2).strip()
+        if SPEECHY_OPEN.match(first):
+            line_no = text[:m.start()].count("\n") + 1
+            out.append(issue("N-SPEECHY-OPEN", "P2", f"L{line_no}",
+                             f"说话式开场：{first[:24]}",
+                             "直接开始讲内容。'下面我们来看'不含信息，删掉后句子依然成立"))
+
+    # 3) 空壳小节：标题有、内容少于 40 字
+    for h in headers:
+        if h.get("level", 0) < 3:
+            continue
+        nxt = text.find("\n#", h["pos"] + 1)
+        body = text[h["pos"]: nxt if nxt > 0 else len(text)]
+        b = re.sub(r"^#+ .*$", "", body, flags=re.M).strip()
+        if h["text"].strip() in EMPTY_HEADINGS and len(b) < 40:
+            out.append(issue("N-EMPTY-SECTION", "P1", f"L{h['line']} {h['text']}",
+                             f"『{h['text']}』内容仅 {len(b)} 字，等于什么都没说",
+                             "删掉该小节；真有补充材料就写成一句可执行的下一步"))
+        elif len(b) < 20 and h["text"].strip() not in ("自测",):
+            out.append(issue("N-EMPTY-SECTION", "P2", f"L{h['line']} {h['text']}",
+                             f"『{h['text']}』内容仅 {len(b)} 字",
+                             "删除或合并进上一节"))
+
+    # 4) 骨架均匀：同一套小标题序列被反复套用
+    seqs: dict[tuple, int] = {}
+    cur: list[str] = []
+    for h in headers:
+        if h.get("level", 0) >= 4:
+            cur.append(h["text"].strip())
+        elif cur:
+            seqs[tuple(cur)] = seqs.get(tuple(cur), 0) + 1
+            cur = []
+    if cur:
+        seqs[tuple(cur)] = seqs.get(tuple(cur), 0) + 1
+    for seq, n in seqs.items():
+        if n >= 8 and len(seq) >= 5:
+            out.append(issue("N-SKELETON-UNIFORM", "P1", "全局",
+                             f"同一套小标题序列（{'/'.join(seq[:4])}…）被套用了 {n} 次",
+                             "按单元体量裁剪：小单元只保留『是什么 + 怎么做』，"
+                             "大单元才展开『常见坑/自测』。骨架应随内容变化，不随模板"))
+
+    # 5) 目录性指引：正文里写"见 x.y 节"
+    refs = re.findall(r"见\s?\d+\.\d+\s?节|参见\s?\d+\.\d+|下一节会|上一节讲", text)
+    if len(refs) > 10:
+        out.append(issue("N-XREF-HEAVY", "P2", "全局",
+                         f"目录性指引 {len(refs)} 处（'见 x.y 节'/'下一节会'）",
+                         "目录已经承担导航职责；正文里改用一句话直接给出内容，"
+                         "或删掉这句过渡"))
+
+    # 6) 一句话前缀泛滥
+    n_one = text.count("> 一句话：")
+    if n_one >= 10:
+        out.append(issue("N-ONE-LINER-PREFIX", "P2", "全局",
+                         f"『> 一句话：』前缀出现 {n_one} 次",
+                         "结论直接写成正文第一句，不加标签前缀；"
+                         "标签本身占版面且每节重复一次"))
+
+    return out
+
+
+# ---------------------------------------------------------------- 目录一致性
+def slugify(t: str) -> str:
+    """GitHub 风格锚点。
+
+    规则：转小写 → **删除**标点（不是转成连字符）→ 空格转 - → 压缩连续连字符。
+    容易写错的地方：`1. Git 与版本管理` 的锚点是 `1-git-与版本管理`
+    （点被删掉后剩下 "1 git…"），不是 `1.-git-…`。
+    """
+    t = t.strip().lower()
+    # 保留：字母数字、下划线、连字符、CJK；其余（含点、括号、引号、中文标点）一律删除
+    t = re.sub(r"[^0-9a-z_\-㐀-鿿豈-﫿]+", "", t, flags=re.I)
+    t = re.sub(r"\s+", "-", t)
+    # 上面的字符类已删空格，这里兜底处理原始空格
+    t = re.sub(r"-{2,}", "-", t).strip("-")
+    return t
+
+
+def check_toc(text: str):
+    """目录里的每条链接都必须指向真实存在的标题。
+
+    这件事在删噪声章之后特别容易坏：删掉「0. 阅读路线」，
+    目录里那一行就成了失效锚点，读者点了跳不过去。
+    """
+    out = []
+    links = re.findall(r"^\s*[-*]\s+\[([^\]]+)\]\(#([^)]+)\)\s*$", text, re.M)
+    if not links:
+        return out
+
+    heads = {}
+    for m in re.finditer(r"^(#{1,6})\s+(.*?)\s*$", text, re.M):
+        heads.setdefault(slugify(m.group(2)), 0)
+        heads[slugify(m.group(2))] += 1
+        # 标题带行内代码时，锚点按原始文本算，这里补一个去代码的版本
+        plain = re.sub(r"`([^`]+)`", r"\1", m.group(2))
+        heads.setdefault(slugify(plain), 0)
+        heads[slugify(plain)] += 1
+
+    # 不同 Markdown 渲染器对锚点里的标点处理不一致（GitHub 删点，VS Code 保留），
+    # 因此比较时两边都去掉一切非字母数字与 CJK 的字符，只比"实质文字"。
+    def coarse(x: str) -> str:
+        return re.sub(r"[^0-9a-z\u3400-\u9fff\uf900-\ufaff]+", "", x.lower())
+
+    head_keys = {coarse(k) for k in heads}
+
+    for label, anchor in links:
+        if coarse(anchor) not in head_keys:
+            out.append(issue("X-TOC-BROKEN", "P1", label,
+                             f"目录项指向不存在的标题：#{anchor}",
+                             "删掉这条目录项，或补回对应标题"))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("target")
@@ -342,6 +500,14 @@ def main() -> int:
         issues += check_figures(images, blocks, base, text)
         issues += check_links(text, base)
         issues += check_terms(text)
+        # 噪声规则需要标题的字符位置，parse_md 目前只给了行号，这里补一遍带 pos 的标题表
+        hdr_pos = []
+        for m2 in re.finditer(r"^(#{1,6})\s+(.*?)\s*$", text, re.M):
+            hdr_pos.append({"level": len(m2.group(1)), "text": m2.group(2),
+                            "line": text[:m2.start()].count("\n") + 1,
+                            "pos": m2.start()})
+        issues += check_noise(text, f, hdr_pos)
+        issues += check_toc(text)
         for it in issues:
             it["file"] = str(f.relative_to(target)) if target.is_dir() else f.name
         all_issues += issues

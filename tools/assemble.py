@@ -226,13 +226,24 @@ def strip_unit_heading(text: str) -> tuple[str, str]:
     return title, "\n".join(lines)
 
 
+def gh_slug(t: str) -> str:
+    """GitHub 标题锚点：小写 → 删标点 → 空格转 -。
+
+    与 validate.py 的 slugify 保持同一套规则，否则目录与校验器会互相打架。
+    """
+    t = t.strip().lower()
+    t = re.sub(r"[^0-9a-z_\-\u3400-\u9fff\uf900-\ufaff\s]+", "", t, flags=re.I)
+    t = re.sub(r"\s+", "-", t)
+    return re.sub(r"-{2,}", "-", t).strip("-")
+
+
 def build_toc(items: list[dict], title_map: dict[str, str]) -> str:
     lines = ["## 目录", ""]
     for it in items:
         lvl = it.get("level", 2)
         title = title_map.get(it["unit_id"], it.get("title", ""))
         indent = "  " * max(0, lvl - 2)
-        anchor = re.sub(r"\s+", "-", title.strip())
+        anchor = gh_slug(title)
         lines.append(f"{indent}- [{title}](#{anchor})")
     lines.append("")
     return "\n".join(lines)
@@ -409,8 +420,9 @@ def main() -> int:
     manifest: list[dict] = []
 
     body_parts.append(f"# {title}\n")
-    if prof.get("audience"):
-        body_parts.append(f"> 面向：{prof['audience']}　|　方向：{prof.get('domain','')}\n")
+    # 注意：不要往正文写「面向：X｜方向：Y」这类元信息。
+    # 读者不需要被告知自己是谁；这类行会被 validate.py 的 N-META-AUDIENCE 判为 P1。
+    # 需要的话把它留在 manifest.json 里，供报告使用，不进成品。
 
     for it in target:
         uid = it["unit_id"]
