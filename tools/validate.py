@@ -11,7 +11,8 @@ T 标题     长度、装饰符、emoji、问句式标题、标题与内容不�
 C 内容     段落过长、句子过长、术语首次出现无解释、代码块无语言、代码块过长
 F 图       引用文件存在、caption、alt、编号连续、正文引用、孤立图
 L 链接     相对链接存在、外链格式
-N 噪声     元信息（面向谁/约定/读法）、说话式开场、空壳小节、骨架均匀、目录性指引
+N 噪声     元信息（面向谁/约定/读法）、说话式开场、空壳小节、骨架均匀、目录性指引、
+           自测无答案（读者无法自证学会）
 X 交叉     大纲与正文一致、unit 覆盖、TOC 与标题一致
 
 用法
@@ -444,6 +445,55 @@ def slugify(t: str) -> str:
     return t
 
 
+def check_selftest(text: str):
+    """每个「自测」小节必须紧跟可核对的答案，且答案不能被搬到别处。
+
+    读者做完题却不知道对错，自测就退化成装饰。把答案放在全书末尾同样是问题——
+    读者来回跳会断掉阅读，而且多数人根本不会翻。
+
+    接受两种形态：
+      A. <details><summary>参考答案</summary>…</details> 紧跟题目之后（可折叠，保留"先做题"的体验）
+      B. 紧接的 #### 参考答案 / **答案** 小节
+    """
+    out = []
+    # 找每个自测块：从 ### 自测 / #### 自测 起，到下一个同级或更高级标题止
+    for m in re.finditer(r"^(#{2,6})\s*(自测|练习|检验)\s*$", text, re.M):
+        lvl = len(m.group(1))
+        start = m.end()
+        # 向下找到同级或更高级标题作为边界
+        nxt = re.search(rf"^#{{1,{lvl}}}\s+", text[start:], re.M)
+        end = start + (nxt.start() if nxt else len(text) - start)
+        block = text[start:end]
+
+        # 统计题目数
+        qs = len(re.findall(r"^\s*(?:\d+[.)]|[-*])\s+\S", block, re.M))
+        if qs == 0:
+            continue
+
+        has_details = "<details>" in block and ("参考答案" in block or "答案" in block)
+        has_section = bool(re.search(r"^(?:\*\*)?参考答案(?:\*\*)?\s*$|^#{1,6}\s*参考答案", block, re.M))
+        if not (has_details or has_section):
+            line_no = text[:m.start()].count("\n") + 1
+            out.append(issue(
+                "N-SELFTEST-NO-ANSWER", "P1", f"L{line_no} {m.group(2)}",
+                f"本节有 {qs} 道题但没给答案，读者无法判断自己是否答对",
+                "在题目下方紧跟一个折叠答案块：\n"
+                "<details>\n<summary>参考答案</summary>\n\n1. 要点…\n2. 要点…\n\n</details>\n"
+                "动手题写清「怎么算过」（预期输出/成功判据）"))
+            continue
+
+        # 答案离题目太远（中间隔着别的小节内容）→ 也算不连贯
+        if has_section and not has_details:
+            ans_pos = min([x.start() for x in re.finditer(r"参考答案", block)] or [0])
+            q_end = max([x.end() for x in re.finditer(r"^\s*(?:\d+[.)])\s+\S.*$", block, re.M)] or [0])
+            if q_end and ans_pos and ans_pos - q_end > 400:
+                line_no = text[:m.start()].count("\n") + 1
+                out.append(issue("N-SELFTEST-FAR-ANSWER", "P2", f"L{line_no} {m.group(2)}",
+                                 f"答案在题目之后 {ans_pos - q_end} 字处，读者要翻很久",
+                                 "把答案紧贴在题目下方（用 <details> 折叠即可，不占版面）"))
+    return out
+
+
 def check_toc(text: str):
     """目录里的每条链接都必须指向真实存在的标题。
 
@@ -508,6 +558,7 @@ def main() -> int:
                             "pos": m2.start()})
         issues += check_noise(text, f, hdr_pos)
         issues += check_toc(text)
+        issues += check_selftest(text)
         for it in issues:
             it["file"] = str(f.relative_to(target)) if target.is_dir() else f.name
         all_issues += issues

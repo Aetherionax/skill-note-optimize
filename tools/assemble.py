@@ -295,6 +295,28 @@ def md_to_html(md: str) -> str:
 
     while i < n:
         line = lines[i]
+
+        # <details><summary>…</summary> —— 折叠答案块。
+        # Markdown 里靠 HTML 实现折叠（GitHub/Typora/预览器都支持），
+        # 但 PDF 是静态的，折叠无意义，这里替成一个带边框的「参考答案」块。
+        m_det = re.match(r"^\s*<details>\s*$", line)
+        if m_det:
+            summary = "参考答案"
+            j = i + 1
+            if j < n and "<summary>" in lines[j]:
+                summary = re.sub(r".*<summary>|</summary>.*", "", lines[j]).strip() or summary
+                j += 1
+            body: list[str] = []
+            while j < n and "</details>" not in lines[j]:
+                body.append(lines[j])
+                j += 1
+            inner = md_to_html("\n".join(body)).replace(
+                "<!doctype html>", "").split("<body>")[-1].split("</body>")[0]
+            out.append(
+                f'<div class="answer"><div class="answer-h">{H.escape(summary)}</div>{inner}</div>')
+            i = j + 1
+            continue
+
         if line.strip().startswith("```"):
             if in_code:
                 flush_code()
@@ -348,6 +370,9 @@ def md_to_html(md: str) -> str:
         if not line.strip():
             i += 1
             continue
+        if re.match(r"^\s*</?(details|summary)>", line):
+            i += 1
+            continue
         out.append(f"<p>{inline_md(line)}</p>")
         i += 1
     flush_code()
@@ -371,6 +396,12 @@ def md_to_html(md: str) -> str:
     blockquote { margin: 6pt 0; padding: 5pt 9pt; background:#f6f8fa;
                  border-left: 2.5pt solid #d0d7de; color:#424a53; }
     h2, h3, h4 { page-break-after: avoid; }
+    .answer { border: 1px solid #d8dee4; border-left: 3px solid #8b949e;
+              border-radius: 4px; padding: 7pt 10pt; margin: 6pt 0 10pt;
+              background: #fafbfc; page-break-inside: avoid; }
+    .answer-h { font-size: 9pt; font-weight: 700; color: #59636e;
+                letter-spacing: .5pt; margin-bottom: 4pt; }
+    .answer p { margin: 0 0 4pt; font-size: 9.8pt; }
     """
     return ("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
             f"<style>{css}</style></head><body>" + "\n".join(out) + "</body></html>")
