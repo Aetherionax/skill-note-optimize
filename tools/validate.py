@@ -391,23 +391,45 @@ def check_noise(text: str, path: Path, headers: list[dict]):
                              f"『{h['text']}』内容仅 {len(b)} 字",
                              "删除或合并进上一节"))
 
-    # 4) 骨架均匀：同一套小标题序列被反复套用
-    seqs: dict[tuple, int] = {}
+    # 4) 骨架偏厚：单元体量撑不起这么多小节
+    #    关键：不能只看"同一套序列用了多少次"。5000 字的单元用 7 节是合理的，
+    #    1500 字也用 7 节才是灌水。所以按"平均每节多少字"判。
+    units = [h for h in headers if h.get("level", 0) <= 3]
+    for idx, h in enumerate(units):
+        nxt = units[idx + 1]["pos"] if idx + 1 < len(units) else len(text)
+        seg = text[h["pos"]:nxt]
+        subs = len(re.findall(r"^####\s+", seg, re.M))
+        if subs < 4:
+            continue
+        body = re.sub(r"^#{1,6}\s+.*$", "", seg, flags=re.M).strip()
+        per = len(body) / subs
+        if per < 260:
+            out.append(issue("N-SKELETON-DENSE", "P1", f"L{h['line']} {h['text']}",
+                             f"本单元 {len(body)} 字却分了 {subs} 个小节，平均每节仅 {per:.0f} 字",
+                             "合并『为什么需要』与『定义与边界』为一段开头，"
+                             "或去掉『延伸/小结』；小单元读到标题比读内容还费劲"))
+
+    # 4b) 同一套序列跨"体量悬殊"的单元复用，才说明没有按内容裁剪
+    seq_size: dict[tuple, list[int]] = {}
     cur: list[str] = []
+    cur_size = 0
     for h in headers:
         if h.get("level", 0) >= 4:
             cur.append(h["text"].strip())
-        elif cur:
-            seqs[tuple(cur)] = seqs.get(tuple(cur), 0) + 1
-            cur = []
+        else:
+            if cur:
+                seq_size.setdefault(tuple(cur), []).append(cur_size)
+            cur, cur_size = [], 0
+            cur_size = 0
+        if cur:
+            cur_size = len(text[h["pos"]:h["pos"] + 400])
     if cur:
-        seqs[tuple(cur)] = seqs.get(tuple(cur), 0) + 1
-    for seq, n in seqs.items():
-        if n >= 8 and len(seq) >= 5:
-            out.append(issue("N-SKELETON-UNIFORM", "P1", "全局",
-                             f"同一套小标题序列（{'/'.join(seq[:4])}…）被套用了 {n} 次",
-                             "按单元体量裁剪：小单元只保留『是什么 + 怎么做』，"
-                             "大单元才展开『常见坑/自测』。骨架应随内容变化，不随模板"))
+        seq_size.setdefault(tuple(cur), []).append(cur_size)
+    for seq, sizes in seq_size.items():
+        if len(seq) >= 5 and len(sizes) >= 8 and max(sizes) > 0 and min(sizes) * 3 < max(sizes):
+            out.append(issue("N-SKELETON-UNIFORM", "P2", "全局",
+                             f"同一套小标题（{'/'.join(seq[:3])}…）用在体量差 3 倍以上的 {len(sizes)} 个单元上",
+                             "体量大的单元可以分节，体量小的应压成连续段落。骨架跟着内容走"))
 
     # 5) 目录性指引：正文里写"见 x.y 节"
     refs = re.findall(r"见\s?\d+\.\d+\s?节|参见\s?\d+\.\d+|下一节会|上一节讲", text)
