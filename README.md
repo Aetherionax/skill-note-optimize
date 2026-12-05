@@ -134,13 +134,14 @@ templates/
 └── themes/                    base.css + concept/flow/compare 三套出图主题
 
 rubric/
-├── common.md                  十维定义与 0–3 分锚点
+├── gate.md                    自检清单（改写前后各 7 问，日常流程用这个）
+├── archive/common-full.md     完整十一维评分卡（只出正式报告时用）
 └── domains/                   programming / career / planning / general
 
 prompts/
 ├── 00-all-in-one.md           单窗口版：贴给任意聊天智能体
 ├── 01-outline-audit.md        只审目录
-├── 02-unit-audit.md           审单节，含 JSON schema
+├── 02-unit-rewrite.md         读单元→直接出成品，审改合一
 ├── 03-figure-review.md        图文核对 + 重画规格
 └── 04-novice-test.md          零基础读者测试
 
@@ -157,22 +158,47 @@ fixtures/git-notes-broken/     植入 7 类缺陷的测试样本
    ① 索引 extract.py ─────────── 不调用模型
         │  notes.ir.jsonl / outline.json / figure_manifest.json
    ② 切分 chunk.py ───────────── 不调用模型
-        │  slices/<unit_id>.md（每单元可直接喂给子代理）
+        │  slices/<unit_id>.md + 体量分档（light/standard/deep）
         │
-   ③ 大纲审计（单代理，只见目录）→ outline_report.json
+   ③ 大纲重排（单代理，只见目录）→ outline_report.json
         │
-   ④ 分片深度审计（扇出，每代理只见一个单元）→ 十维评分 + 缺陷
-        │  只对 version-sensitive 断言做事实复核
+   ④ 逐单元重写（扇出，审改合一）→ work/rewrite/<unit_id>.md
+        │  一次调用产出成品 + 改动说明，不再分"审计"和"重写"两遍
    ⑤ 图片：确定性检测 → 必要时才看图 → 代码出图 → 门禁
         │
-   ⑥ 重写 → work/rewrite/<unit_id>.md
+   ⑥ 装配 assemble.py → 门禁 validate.py
         │
-   ⑦ 装配 assemble.py → 校验 validate.py → 读者测试
+   ⑦ 读者测试（抽样，全新代理，给意见）
         ▼
    notes-v2/notes.md + notes.pdf + audit-report.md
 ```
 
-每一步的细节在对应的 `SKILL.md` 里。第七阶段的读者测试必须用全新代理，不能复用做审计的那个。
+**核心改动**：第 ③④ 阶段不再输出评分表。子代理读一次单元，直接给改好的成品
+——审和改是同一个动作，分数对读者没有意义。
+
+每一步的细节在对应的 `SKILL.md` 里。第 ⑦ 阶段的读者测试必须用全新代理，
+它不只判 pass/fail，还要指出哪里啰嗦、哪里看不懂，这些意见直接用于下一轮重写。
+
+---
+
+## 四个改写动作
+
+质量不靠"扣分"，靠四个动作。完整说明与正反例见 `templates/rewrite-playbook.md`。
+
+| 动作 | 从什么 → 到什么 | 判断依据 |
+|---|---|---|
+| **重排** | 作者知道的顺序 → 读者需要的顺序 | 结论有没有前置 |
+| **重写** | 作者的语言 → 读者的语言 | 这句话删掉，读者会少学到东西吗 |
+| **删减** | 有字无信息 → 无 | 同一意思说过一遍没有 |
+| **补齐** | 读者会卡 → 不卡 | 读者照做会不会在下步停住 |
+
+按体量决定改多深：
+
+| 档位 | 体量 | 做哪些 |
+|---|---|---|
+| `light` | <600 字 | 只重写 + 补齐，不重排、不加小标题 |
+| `standard` | 600–2000 字 | 四个动作全做 |
+| `deep` | >2000 字 | 四个动作 + 判断是否该拆 |
 
 ---
 

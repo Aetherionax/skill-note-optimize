@@ -72,24 +72,43 @@ note-kit chunk work --max-chars 3000 --concurrency 8
 - 跨单元重复与口径冲突（同一概念两个名字）
 - 对基线清单的整块缺失
 
-### 阶段 3：分片深度审计（扇出）
+### 阶段 3：逐单元重写（扇出，审改合一）
 
-每个单元一个子代理，**只给它自己的切片**。用 `workflow` 批量跑：
+**不再分「审计」和「重写」两遍。** 每个子代理读一次单元，直接产出改好的成品。
 
 ```js
-const plan = args.plan;
+const plan = args.plan;              // chunk_plan.json
 return await pipeline(plan.waves.flat(), async (uid, item, i) => {
-  const r = await agent(unitPrompt(uid), { schema: unitReportSchema,
-                                           label: uid, phase: "unit-audit" });
-  return { unit_id: uid, report: r };
+  const u = plan.units.find(x => x.unit_id === uid);
+  const r = await agent(rewritePrompt(u), {
+    schema: rewriteSchema, label: uid, phase: "rewrite"
+  });
+  return r ? { unit_id: uid, ...r } : null;
 });
 ```
 
-子代理提示词见 `prompts/02-unit-audit.md`，输出必须符合该文件的 JSON schema。
+提示词见 `prompts/02-unit-rewrite.md`，改写标准见 `templates/rewrite-playbook.md`。
 并发 8，单单元失败不阻塞其他单元。
 
-只对 `claims[].type == "version-sensitive"` 的断言做事实复核（`web_fetch` 官方文档），
-其余断言用 rubric 判断即可。
+**按体量决定改多深**（`chunk.py` 已在 `chunk_plan.json` 里给出 `tier`）：
+
+| 档位 | 体量 | 做哪些动作 | 每单元 token |
+|---|---|---|---|
+| `light` | <600 字 | ②重写 + ④补齐，不重排、不加小标题 | ~2,000 |
+| `standard` | 600–2000 字 | 四个动作全做 | ~5,200 |
+| `deep` | >2000 字 | 四个动作 + 判断是否该拆 | ~6,500 |
+
+**输出即成品**：`rewritten` 字段直接写进 `work/rewrite/<unit_id>.md`，
+`fixed_errors` / `removed` / `added` 汇总成审计报告的改动台账。
+
+不要再让子代理输出十一维评分——分数对读者没有意义，只用于排序，
+而排序在 `deep` 档位里也不需要（问题单元会自己从 `fixed_errors` 里浮出来）。
+
+事实复核仍然保留，但只在 `fixed_errors` 里出现 `severity: P0` 且涉及版本行为时才做：
+
+```
+用 web_fetch 查官方文档确认 → 写进 fixed_errors 的 now 字段
+```
 
 ### 阶段 4：图片
 
@@ -124,42 +143,35 @@ note-kit render work/html/fig-xxx.html -o work/figures
 | 命令与输出 | 代码块 | 截图 |
 | 纯概念 | 文字 + 类比 | 装饰性配图 |
 
-### 阶段 5：重写与装配
-
-按 `templates/unit-template.md` 逐单元产出 `work/rewrite/<unit_id>.md`。
-
-**骨架随体量走，不要每个单元套同一套小标题**：
-
-| 单元体量 | 写什么 |
-|---|---|
-| < 400 字 | 定义 + 边界 + 一个例子，**不设小标题** |
-| 400–1200 字 | 定义 / 怎么做（含预期输出）/ 常见坑 |
-| > 1200 字 | 才值得分节展开 |
-
-自测只在**章节末尾**出现一次，不要每小节三道题。
-
-**绝对不要写进正文**（`validate.py` 的 N 组规则会判 P1）：
-
-- `> 面向：零基础读者｜方向：programming` — 读者知道自己是谁
-- `**约定一/二/三**` 这类全局约定 — 在首次出现处一行注释即可
-- `本文/本笔记将带你…` — 自我介绍
-- `## 0. 阅读路线` 整章 — 目录已经干过这件事
-- `下面我们来看…` — 说话式过渡
-- 每节固定加 `> 一句话：` 前缀 — 结论直接写成正文第一句
-
-自检口径：**把这句话删掉，读者会不会少学到东西？** 不会 → 删。
+### 阶段 5：装配与门禁
 
 ```bash
 note-kit assemble work -o notes-v2 --pdf
 note-kit validate notes-v2/notes.md --strict -o notes-v2/validate.json
 ```
 
+门禁规则分两层：
+
+| 层 | 规则 | 成本 |
+|---|---|---|
+| **硬伤**（P0/P1） | 结构、标题、图片、链接、元信息、自我重复、结论不前置 | 0（纯脚本） |
+| **自检**（人判） | `rubric/gate.md` 的改写后 7 问 | 阅读成本 |
+
+P0/P1 不全绿就不交付。
+
 ### 阶段 6：小白测试
 
-起**全新子代理**（没有任何领域上下文），只给成品单元，要求：
-① 答单元自测三题　② 复述操作步骤　③ 指出没看懂的地方。
+起**全新子代理**（没有任何领域上下文），只给成品单元，要求四件事：
 
-不通过 → 退回阶段 5 重写该单元，最多 2 轮，仍不过则在报告标 `fail` 并说明卡点。
+1. 答单元自测三题（信息不足就说卡在哪）
+2. 复述操作步骤
+3. **指出仍然不明白的地方**（具体到句/词）
+4. **给修改意见**：哪句啰嗦（引用原句 + 建议改法）、哪个标题看不懂、哪里跳跃跟不上
+
+第 4 项是这轮改造的关键——读者代理不只当裁判，还要当审稿人。
+它的意见直接用于下一轮重写，不再单独产出一份评审报告。
+
+不通过 → 退回阶段 3 重写该单元，最多 2 轮，仍不过则在报告标 `fail` 并说明卡点。
 测试用 `prompts/04-novice-test.md`。
 
 ### 阶段 7：报告

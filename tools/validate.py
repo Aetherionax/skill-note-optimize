@@ -344,8 +344,14 @@ META_PATTERNS = [
      "版本免责。具体命令处标注版本要求即可，不必前置声明"),
 ]
 
+# 说话式开场：只抓"纯过渡"，不抓"有指代内容的引导"。
+# "下面这张表列出三种状态"是有用的（告诉读者下面是什么），
+# "下面我们来看一下"是废话（没告诉任何信息）。
 SPEECHY_OPEN = re.compile(
-    r"^(下面|接下来|那么|好了|OK[，,]?|首先我们|让我们|现在我们来|本节我们来|我们来看)")
+    r"^(?:(?:下面|接下来|那么|好了|OK[，,]?)\s*)?"
+    r"(?:我们(?:来看|来学|来讲|一起)|让我们|本节我们|现在我们来|大家(?:都)?知道|"
+    r"如你所见|不难发现|显而易见)"
+)
 EMPTY_HEADINGS = {"延伸", "小结", "本章小结", "总结", "写在最后", "参考资料"}
 SKELETON_LABELS = {"为什么需要", "定义与边界", "最小可运行", "常用操作", "怎么用",
                    "常见坑", "自测", "延伸", "小结", "是什么"}
@@ -446,6 +452,97 @@ def check_noise(text: str, path: Path, headers: list[dict]):
                          f"『> 一句话：』前缀出现 {n_one} 次",
                          "结论直接写成正文第一句，不加标签前缀；"
                          "标签本身占版面且每节重复一次"))
+
+    # 7) 成品元信息：版本号 / 视角声明 / 迭代次数
+    #    这三类最隐蔽——它们描述"这份材料本身"，与知识无关。
+    # 版本号只在"自称"时才是元信息。正文里"改到第五版想退回第二版"是知识点，必须放过。
+    # 因此要求版本号前面有自指词或在开篇位置。
+    EDITION = re.compile(
+        r"((?:本文|本笔记|本教程|本稿|文档|这份)[^。，\n]{0,6}第\s*[0-9一二三四五六七八九十]+\s*版|"
+        r"第\s*[0-9一二三四五六七八九十]+\s*版[，,、]?\s*(?:修订|更新|校订)|"
+        r"v\d+\.\d+\s*(?:版|发布)|修订版|"
+        r"本(?:文|书|稿)为第|updated?\s+to\s+v\d)", re.I)
+    PERSPECTIVE = re.compile(
+        r"(站在[^。，\n]{0,8}角度|以[^。，\n]{0,8}(?:视角|角度)|从[^。，\n]{0,6}角度(?:出发|编写)|"
+        r"(?<!读)小白(?:角度|视角)|初学者(?:角度|视角)|面向[^。，\n]{0,6}(?:编写|而写))")
+    ITERATION = re.compile(
+        r"(迭代[^。，\n]{0,6}[0-9一二三四五六七八九十]+\s*[次轮]|"
+        r"(?:优化|打磨|修改|审校)了?\s*[0-9一二三四五六七八九十]+\s*[次轮]|"
+        r"经过\s*[0-9一二三四五六七八九十]+\s*(?:轮|次))")
+
+    for rule, pat, why in [
+        ("N-META-EDITION", EDITION, "版本号只对作者有意义，读者不关心这是第几版"),
+        ("N-META-PERSPECTIVE", PERSPECTIVE, "声明写作视角不提供任何知识；读者自己会判断深浅"),
+        ("N-META-ITERATION", ITERATION, "迭代次数是过程记录，与内容无关"),
+    ]:
+        for m in pat.finditer(text):
+            line_no = text[:m.start()].count("\n") + 1
+            if m.start() / total < 0.45:   # 只看前部，正文里的"第一版方案"是知识点
+                out.append(issue(rule, "P1", f"L{line_no}",
+                                 f"成品元信息：{m.group(0)[:24]}",
+                                 f"删掉。{why}"))
+
+    # 8) 单元内自我重复
+    #    两个层次：
+    #      a) 完全相同（去掉空白后一致）—— 直接重复
+    #      b) 高度相似（共同前缀 ≥18 字 且 整句 Jaccard ≥0.6）—— 换个说法说同一件事
+    #    只比前 14 字会把「`git diff --cached` 比较…」和「`git diff --cached` 只出现…」
+    #    误判成重复，这两句讲的是不同的事。
+    units = [h for h in headers if h.get("level", 0) <= 3]
+    for idx, h in enumerate(units):
+        nxt = units[idx + 1]["pos"] if idx + 1 < len(units) else len(text)
+        seg = text[h["pos"]:nxt]
+        sents = [x.strip() for x in re.findall(r"[^\n。；]{14,}[。；]", seg)]
+        seen: list[str] = []
+        reported = False
+        for sen in sents:
+            norm = re.sub(r"\s+", "", sen)
+            dup_of = None
+            for prev in seen:
+                pn = re.sub(r"\s+", "", prev)
+                if norm == pn:
+                    dup_of = prev; break
+                # 前缀足够长 + 整体相似
+                common = 0
+                for a, b in zip(norm, pn):
+                    if a != b: break
+                    common += 1
+                if common >= 18:
+                    sa = set(re.findall(r"[\u4e00-\u9fff]{2}", sen))
+                    sb = set(re.findall(r"[\u4e00-\u9fff]{2}", prev))
+                    if sa and sb and len(sa & sb) / len(sa | sb) >= 0.6:
+                        dup_of = prev; break
+            if dup_of and not reported:
+                out.append(issue("N-DUP-SENTENCE", "P1", f"L{h['line']} {h['text']}",
+                                 f"单元内同一句/近义句出现两次：「{dup_of[:24]}…」与「{sen[:24]}…」",
+                                 "删掉信息少的那句；若两处在不同小节，考虑合并这两节"))
+                reported = True
+                break
+            seen.append(sen)
+
+    # 9) 相邻段落实词高度重叠（同义反复）
+    paras = [x.strip() for x in re.split(r"\n\s*\n", text)
+             if x.strip() and not x.lstrip().startswith(("#", "|", "```", "<", "!", "-", "*"))
+             and not re.match(r"^\d+[.)]", x.strip())]
+    def words(s: str) -> set:
+        return set(re.findall(r"[\u4e00-\u9fff]{2}", s))
+    for i in range(len(paras) - 1):
+        a, b = words(paras[i]), words(paras[i + 1])
+        if len(a) >= 8 and len(b) >= 8 and len(a & b) / min(len(a), len(b)) > 0.7:
+            out.append(issue("N-REDUNDANT-PARA", "P2", "全局",
+                             f"相邻两段实词重合 {len(a & b) / min(len(a), len(b)) * 100:.0f}%："
+                             f"{paras[i + 1][:30]}…",
+                             "两段说的是同一件事，合并成一段或删掉信息少的那段"))
+
+    # 10) 结论不前置：单元首段直接进表格/代码
+    for h in units:
+        nxt = next((x["pos"] for x in units if x["pos"] > h["pos"]), len(text))
+        seg = text[h["pos"]:nxt]
+        body = [l for l in seg.split("\n")[1:] if l.strip()]
+        if body and re.match(r"^(\||```|!\[)", body[0].strip()):
+            out.append(issue("N-NO-LEAD", "P1", f"L{h['line']} {h['text']}",
+                             "单元打开就是表格/代码，读者不知道这张表解决什么问题",
+                             "在表格或代码前加一行文字：这张表/这段代码是给什么时候用的"))
 
     return out
 

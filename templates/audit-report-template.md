@@ -30,13 +30,21 @@
 
 动作取值：`keep` / `move` / `merge` / `split` / `add` / `delete` / `rename`
 
-## 3. 单元级评分
+## 3. 改动台账（按动作汇总）
 
-| unit_id | 原标题 | why | what | correct | complete | actionable | progress | readable | fig-consist | fig-necessity | transfer | 判定 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| u-01-02 | Git 是什么 | 0 | 1 | 2 | 1 | 0 | 2 | 2 | 1 | 1 | 0 | block |
+不再逐单元打分。这里按**四个改写动作**汇总做了什么，作者可逐条核对。
 
-（表太长时只列 `block` 与 `revise` 的单元，合格单元汇总一行 `N 个单元通过`。）
+| 动作 | 涉及单元 | 典型改动 |
+|---|---|---|
+| 重排 | {{reorder_units}} | 结论前置 N 处；指路补充 N 处 |
+| 重写 | {{rewrite_units}} | 长句拆分 N 处；术语补解释 N 处；删铺垫 N 处 |
+| 删减 | {{trim_units}} | 元信息 N 处；同义反复 N 处；自我重复 N 处 |
+| 补齐 | {{complete_units}} | 预期输出 N 处；报错表 N 处；自测答案 N 处 |
+
+字数变化：{{chars_src}} → {{chars_out}}（{{chars_delta}}）
+
+> 字数不是目标。结论前置会让字数增加，删冗余会让字数减少；
+> 两者抵消后略降说明真的删干净了，大幅下降要检查有没有误删信息。
 
 ## 4. 缺陷台账
 

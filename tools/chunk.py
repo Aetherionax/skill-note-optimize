@@ -225,6 +225,14 @@ def main() -> int:
     for u in units:
         expanded.extend(split_unit(u, blocks, args.max_chars))
 
+    # 体量分档：决定重写时改多深（见 prompts/02-unit-rewrite.md）
+    # 用**原始字符数**，不用汉字当量：中文笔记里代码/表格占比大，
+    # 当量算法会把 2000 字符的单元算成 800，档位全落进 light。
+    for u in expanded:
+        raw = sum(len(block_text(blocks[bi])) for bi in u["blocks"])
+        u["raw_chars"] = raw
+        u["tier"] = "light" if raw < 600 else ("standard" if raw <= 2000 else "deep")
+
     # 邻居摘要
     for i, u in enumerate(expanded):
         u["prev_abstract"] = expanded[i - 1]["abstract"] if i > 0 else ""
@@ -262,6 +270,8 @@ def main() -> int:
             "split_units": sum(1 for u in expanded if u.get("split_from")),
             "waves": len(waves),
             "oversize": [u["unit_id"] for u in expanded if u["chars"] > args.max_chars],
+            "tiers": {t: sum(1 for u in expanded if u.get("tier") == t)
+                      for t in ("light", "standard", "deep")},
         },
         "waves": [[u["unit_id"] for u in w] for w in waves],
         "units": expanded,
@@ -270,8 +280,10 @@ def main() -> int:
     out.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
 
     st = plan["stats"]
+    tiers = st["tiers"]
     print(f"计划 {st['units']} 单元 / {st['waves']} 波 / 拆分 {st['split_units']} 个"
           f" / 估算 {plan['budget']['total_est_tokens']} tokens")
+    print(f"  分档：light {tiers['light']} / standard {tiers['standard']} / deep {tiers['deep']}")
     if st["oversize"]:
         print(f"  仍超预算：{st['oversize']}")
     print(f"  {out}")
