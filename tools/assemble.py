@@ -9,7 +9,7 @@
 1. 按 `outline_report.json` 给出的目标大纲重排单元顺序；
 2. 把 `add` 类新单元（缺口补写）插到指定位置；
 3. 合并/删除被裁掉的单元；
-4. 生成 TOC、图号重排、跨单元图引用修正；
+4. 生成 TOC、图号重排、单元内图引用修正；
 5. 输出 `notes.md`（可选 docx/pdf）与 `manifest.json`（供 validate.py 与审计报告引用）。
 
 输入约定
@@ -67,7 +67,7 @@ def collect_rewrites(work: Path, plan: dict) -> dict[str, str]:
         if s.exists():
             txt = s.read_text(encoding="utf-8")
             # 去掉切片里的元信息注释
-            txt = re.sub(r"<!--.*?-->\n?", "", txt, flags=re.S)
+            txt = re.sub(r"^<!-- (?:unit_id: |本单元由 ).*? -->\n?", "", txt, count=2, flags=re.M)
             out[uid] = txt.strip()
     return out
 
@@ -78,8 +78,18 @@ def build_target_order(work: Path, plan: dict) -> list[dict]:
     if rp.exists():
         rep = json.loads(rp.read_text(encoding="utf-8"))
         target = rep.get("target") or []
-        if target:
-            return target
+        known = {u["unit_id"] for u in plan["units"]}
+        seen = set()
+        for item in target:
+            uid = item["unit_id"]
+            if uid in seen:
+                raise ValueError(f"大纲重复单元 {uid}")
+            seen.add(uid)
+            if (uid not in known) != (item.get("action") == "add"):
+                raise ValueError(f"检查单元 ID 和 add 动作 {uid}")
+        if known - seen:
+            raise ValueError(f"大纲遗漏 {sorted(known - seen)}，有意移除请显式标记 delete")
+        return target
     return [{"unit_id": u["unit_id"], "level": u["level"], "title": u["title"],
              "action": "keep"} for u in plan["units"]]
 
@@ -137,28 +147,33 @@ def renumber_figures(text: str, chapter_no: int, counter: int) -> tuple[str, int
     """
     lines = text.split("\n")
     mapping: dict[tuple[str, str], tuple[int, int]] = {}
-    counters: list[str] = []
-    out: list[str] = []
 
     for line in lines:
         m = re.match(r"^(\s*)图\s*(\d+)-(\d+)\s*(.*)$", line)
         if m:
             old = (m.group(2), m.group(3))
             counter += 1
-            counters.append(counter)
             mapping[old] = (chapter_no, counter)
-            tail = m.group(4)
-            out.append(f"{m.group(1)}图 {chapter_no}-{counter} {tail}".rstrip())
-            continue
-        out.append(line)
 
-    body = "\n".join(out)
-    # 回填正文引用（限定在「图」前后，避免误改无关数字）
-    for (oc, on), (nc, nn) in mapping.items():
-        if (oc, on) == (str(nc), str(nn)):
-            continue
-        body = body.replace(f"图 {oc}-{on}", f"图 {nc}-{nn}")
-    return body, counter
+    def replace_ref(match):
+        new = mapping.get(match.groups())
+        return f"图 {new[0]}-{new[1]}" if new else match[0]
+
+    # 单次替换原始引用，避免图 1-1 误伤图 1-10，或编号互换时串改。
+    return re.sub(r"图\s*(\d+)-(\d+)", replace_ref, text), counter
+
+
+def format_figures(text: str, chapter: int, counter: int) -> tuple[str, int]:
+    """临时隔离代码示例，避免图号和图片路径改写示例代码。"""
+    saved = []
+    def protect(match):
+        saved.append(match[0])
+        return f"\x00{len(saved) - 1}\x00"
+
+    masked = re.sub(r"^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$",
+                    protect, text, flags=re.M | re.S)
+    body, counter = renumber_figures(fix_figure_paths(masked), chapter, counter)
+    return re.sub(r"\x00(\d+)\x00", lambda m: saved[int(m[1])], body), counter
 
 
 def fix_figure_paths(text: str) -> str:
@@ -176,10 +191,10 @@ def fix_figure_paths(text: str) -> str:
         alt = (m.group(3) or "").strip()
         path = (m.group(4) or "").strip()
         name = Path(path).name if path else f"{fig_id}.png"
-        alt_text = alt or cap or fig_id
+        alt_text = alt or cap
         if not path or "MISSING" in path.upper():
             return f"<!-- 图片缺失：{fig_id} -->"
-        return f"![{alt_text}](figures/{name})"
+        return f"![{alt_text}](figures/{name})" + (f"\n\n{cap}" if cap else "")
 
     text = re.sub(
         r"\[图片\s+([\w-]+)\]\s*caption='([^']*)'\s*alt='([^']*)'\s*path='?([^'\s]*)'?",
@@ -194,18 +209,9 @@ def fix_figure_paths(text: str) -> str:
     return re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", repl, text)
 
 
-DECOR_RE = re.compile(r"[🚀⭐★☆✦✧◆◇■□▲△●○※‖｜•·\-—–_=+~#*]{1,}|\s{2,}")
-
-
 def clean_title(t: str) -> str:
-    """去掉标题里的 emoji 与装饰符，压缩空白。"""
-    t = "".join(ch for ch in t if not EMOJI_RE.match(ch))
-    t = DECOR_RE.sub(" ", t)
-    t = re.sub(r"\s+", " ", t).strip(" ，,、:：")
-    return t or "未命名"
-
-
-EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\U00002600-\U000027BF\u2b00-\u2bff]")
+    # C++、C#、--force 和带下划线的标识符必须原样保留。
+    return t.strip() or "未命名"
 
 
 def strip_unit_heading(text: str) -> tuple[str, str]:
@@ -216,7 +222,7 @@ def strip_unit_heading(text: str) -> tuple[str, str]:
     """
     lines = text.split("\n")
     title = ""
-    while lines and re.match(r"^#{1,6}\s+", lines[0]):
+    if lines and re.match(r"^#{1,6}\s+", lines[0]):
         t = re.sub(r"^#{1,6}\s+", "", lines[0]).strip()
         if not title:
             title = t
@@ -422,17 +428,31 @@ def main() -> int:
 
     plan = json.loads((work / "chunk_plan.json").read_text(encoding="utf-8"))
     rewrites = collect_rewrites(work, plan)
-    target = build_target_order(work, plan)
+    try:
+        target = build_target_order(work, plan)
+    except ValueError as exc:
+        ap.error(str(exc))
+    active = [it for it in target if it.get("action") != "delete"]
+    if not active:
+        ap.error("没有可装配的单元")
+    for it in active:
+        if not rewrites.get(it["unit_id"]):
+            ap.error(f"缺少单元内容 {it['unit_id']}，请检查切片或改写文件")
 
     # profile
     prof = {}
     pp = work / "profile.json"
     if pp.exists():
         prof = json.loads(pp.read_text(encoding="utf-8"))
-    title = args.title or prof.get("title") or "学习笔记"
+    sources = {u["unit_id"]: u for u in plan["units"]}
+    parts = {uid: u["split_from"] for uid, u in sources.items() if u.get("split_from")}
+    roots = [it for it in active if it.get("level") == 1 and it["unit_id"] not in parts]
+    multiple = len(roots) > 1
+    root = active[0] if not multiple and active[0].get("level") == 1 else None
+    title = args.title or prof.get("title") or (root or {}).get("title") or "学习笔记"
 
     # 复制图表
-    fig_src_dirs = [work / "figures", work / "extracted"]
+    fig_src_dirs = [work / "extracted", work / "figures"]
     fig_dir = out / "figures"
     fig_dir.mkdir(exist_ok=True)
     copied = {}
@@ -451,56 +471,52 @@ def main() -> int:
     manifest: list[dict] = []
 
     body_parts.append(f"# {title}\n")
-    # 注意：不要往正文写「面向：X｜方向：Y」这类元信息。
-    # 读者不需要被告知自己是谁；这类行会被 validate.py 的 N-META-AUDIENCE 判为 P1。
-    # 需要的话把它留在 manifest.json 里，供报告使用，不进成品。
-
-    for it in target:
+    for it in active:
         uid = it["unit_id"]
         action = it.get("action", "keep")
-        if action == "delete":
-            continue
-        text = rewrites.get(uid)
-        if text is None:
-            if action == "add":
-                text = f"> 【待补写】{it.get('note','')}\n"
-            else:
-                continue
-        text = fix_figure_paths(text)
+        text = rewrites[uid]
+
 
         # 标题以目标大纲为准：单元正文自带的标题行丢弃，重新生成，
         # 否则 rename 不生效、编号会与大纲错位。
         orig_title, body = strip_unit_heading(text)
         lvl = it.get("level", 2)
+        continuation = uid in parts and action == "keep" and bool(manifest) and (
+            manifest[-1]["unit_id"] == parts[uid] or manifest[-1].get("continuation_of") == parts[uid])
+        if multiple:
+            lvl = min(6, lvl + 1)
+        if lvl == 1 and it is not root and not continuation:
+            lvl = 2
         title = clean_title(it.get("title") or orig_title or uid)
         body = rebase_headings(body, lvl)
 
-        if lvl <= 2:
+        if lvl == 2 and not continuation:
             chapter += 1
             chapter_counter[0] = 0
         fig_counter = chapter_counter[0]
-        body, fig_counter = renumber_figures(body, chapter, fig_counter)
+        body, fig_counter = format_figures(body, chapter, fig_counter)
         chapter_counter[0] = fig_counter
 
         title_map[uid] = title
-        if lvl <= 1:
+        if lvl <= 1 or continuation:
             # 文档标题来自 profile.title；一级单元只贡献正文，避免出现两个 H1
             body_parts.append(body.strip() + "\n")
         else:
             heading = "#" * min(6, lvl) + f" {title}"
             body_parts.append(heading + "\n\n" + body.strip() + "\n")
         manifest.append({"unit_id": uid, "level": lvl, "title": title,
-                         "action": action, "chars": len(body)})
+                         "action": action, "chars": len(body),
+                         "continuation_of": parts.get(uid) if continuation else None,
+                         "note_type": sources.get(uid, {}).get("note_type", "mixed")})
 
     md = "\n".join(body_parts)
     # 插入 TOC（在第一个二级标题前）
-    if prof.get("toc", True):
-        toc = build_toc(manifest, title_map)
-        idx = md.find("\n## ")
-        if idx > 0:
-            md = md[:idx] + "\n" + toc + md[idx:]
-        else:
-            md = md + "\n" + toc
+    entries = [it for it in manifest if it["level"] > 1 and not it["continuation_of"]]
+    if entries and prof.get("toc", True):
+        toc = build_toc(entries, title_map)
+        first_section = next((i for i, part in enumerate(body_parts) if part.startswith("## ")), 1)
+        body_parts.insert(first_section, toc)
+        md = "\n".join(body_parts)
 
     notes = out / "notes.md"
     notes.write_text(md, encoding="utf-8")

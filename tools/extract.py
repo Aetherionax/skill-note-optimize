@@ -167,7 +167,7 @@ class ImageStore:
 # ---------------------------------------------------------------- Markdown
 
 MD_FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)\s*$")
-MD_HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+MD_HEAD = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 MD_IMG = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)")
 MD_LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 MD_LIST = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
@@ -248,7 +248,7 @@ def parse_md(text: str, doc: Doc, store: ImageStore, base: Path) -> None:
                 buf.append(mm.group(1))
                 idx += 1
             push(Block(doc=doc.doc_id, doc_index=0, block=len(doc.blocks), type="quote",
-                       text=norm_space("\n".join(buf)), line=start_line))
+                       text="\n".join(lines[start_line - 1:idx]), line=start_line))
             continue
 
         # 列表
@@ -267,7 +267,7 @@ def parse_md(text: str, doc: Doc, store: ImageStore, base: Path) -> None:
                 items.append(norm_space(mm.group(3)))
                 idx += 1
             push(Block(doc=doc.doc_id, doc_index=0, block=len(doc.blocks), type="list",
-                       items=items, line=start_line))
+                       text="\n".join(lines[start_line - 1:idx]), items=items, line=start_line))
             continue
 
         if not stripped:
@@ -885,13 +885,18 @@ def main() -> int:
 
     all_blocks: list[Block] = []
     for doc in docs:
-        attach_captions(doc.blocks)
+        # 无标题的速查表和标题前的环境说明也需要独立归属。
+        if doc.blocks and (doc.blocks[0].type != "heading" or doc.blocks[0].level > 1):
+            doc.blocks.insert(0, Block(doc=doc.doc_id, doc_index=doc.blocks[0].doc_index,
+                                       block=0, type="heading", text=doc.doc_id, level=1))
         all_blocks.extend(doc.blocks)
 
     # 重新编号 block，保证全局唯一
     for i, b in enumerate(all_blocks):
         b.block = i
 
+    for doc in docs:
+        attach_captions(doc.blocks)
     units = assign_units(docs)
     compute_offsets(docs)
 

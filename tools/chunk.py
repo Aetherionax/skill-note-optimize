@@ -3,9 +3,9 @@
 
 切分原则（这条是整套流程能扛住大笔记的根本）
 --------------------------------------------
-1. **单元 = 一个标题节点**，范围到下一个同级或更高级标题之前。这与人的阅读单位一致，
+1. **单元 = 一个标题节点**，范围到下一个标题之前。这与人的阅读单位一致，
    也让 unit_id 天然稳定（同一内容不同格式得到相同 unit_id）。
-2. 单元超过 `--max-chars`（默认 3000 汉字当量）时按 h4 → 空行 → 句末 三级回退切子单元，
+2. 单元超过 `--max-chars`（默认 3000 汉字当量）时按完整块切子单元，
    **永不切断代码块、表格、图片**（这三类一旦被切开就不可读）。
 3. 子单元编号 `u-01-02-part2`，`split_from` 指回父单元，保证报告可追溯。
 4. 每个单元带上「邻居摘要」（前一个/后一个单元各一句），让子代理知道上下文但不看全文。
@@ -50,7 +50,7 @@ def est_tokens(s: str) -> int:
 
 def block_text(b: dict) -> str:
     if b["type"] == "list":
-        return "\n".join("- " + i for i in (b.get("items") or []))
+        return b.get("text") or "\n".join("- " + i for i in (b.get("items") or []))
     if b["type"] == "table":
         rows = b.get("rows") or []
         if not rows:
@@ -67,8 +67,9 @@ def block_text(b: dict) -> str:
         m = b.get("media") or {}
         cap = m.get("caption") or ""
         alt = m.get("alt") or ""
-        fid = m.get("fig_id") or "MISSING"
-        return f"[图片 {fid}] caption={cap!r} alt={alt!r} path={m.get('path')}"
+        # 直接给出可渲染引用，缺失的本地图仍须能被校验器发现。
+        src = m.get("path") or m.get("src_ref") or "MISSING"
+        return f"![{alt}]({src})" + (f"\n\n{cap}" if cap else "")
     return b.get("text") or ""
 
 
@@ -183,10 +184,21 @@ def main() -> int:
     ap.add_argument("-o", "--out", default=None)
     ap.add_argument("--max-chars", type=int, default=3000)
     ap.add_argument("--concurrency", type=int, default=8)
+    types = ("mixed", "concept", "howto", "theory", "compare",
+                                       "troubleshoot", "reference", "project", "retrospective")
+    ap.add_argument("--type", choices=types, help="默认笔记类型，单元可按实际用途覆盖")
     args = ap.parse_args()
+    if args.max_chars <= 0 or args.concurrency <= 0:
+        ap.error("切片预算和并发数必须为正数")
 
     sys.path.insert(0, str(Path(__file__).parent))
     outdir = Path(args.outdir).expanduser().resolve()
+    profile_file = outdir / "profile.json"
+    profile = json.loads(profile_file.read_text(encoding="utf-8")) if profile_file.exists() else {}
+    note_type = args.type or profile.get("type", "mixed")
+    overrides = profile.get("unit_types", {})
+    if not isinstance(overrides, dict) or any(t not in types for t in [note_type, *overrides.values()]):
+        ap.error("检查 profile.json 的 type 与 unit_types，支持 " + ", ".join(types))
     blocks = [json.loads(l) for l in (outdir / "notes.ir.jsonl").read_text(
         encoding="utf-8").splitlines() if l.strip()]
     outline = json.loads((outdir / "outline.json").read_text(encoding="utf-8"))
@@ -225,13 +237,18 @@ def main() -> int:
     for u in units:
         expanded.extend(split_unit(u, blocks, args.max_chars))
 
-    # 体量分档：决定重写时改多深（见 prompts/02-unit-rewrite.md）
+    # 体量分档只描述处理成本（见 prompts/02-unit-rewrite.md）
     # 用**原始字符数**，不用汉字当量：中文笔记里代码/表格占比大，
     # 当量算法会把 2000 字符的单元算成 800，档位全落进 light。
     for u in expanded:
         raw = sum(len(block_text(blocks[bi])) for bi in u["blocks"])
+        u["note_type"] = overrides.get(u["unit_id"], overrides.get(u.get("split_from"), note_type))
         u["raw_chars"] = raw
         u["tier"] = "light" if raw < 600 else ("standard" if raw <= 2000 else "deep")
+
+    unknown = set(overrides) - {u["unit_id"] for u in expanded}
+    if unknown:
+        ap.error(f"unit_types 引用了未知单元 {sorted(unknown)}")
 
     # 邻居摘要
     for i, u in enumerate(expanded):

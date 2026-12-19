@@ -1,5 +1,7 @@
 # 编程方向基线（programming）
 
+> 仅选与任务相关的条目。范围外标 N/A，资料不足标 unverified。编号是领域索引，严重度另按 [验收标准](../gate.md) 判定。
+
 面向"能上手干活"的编程类笔记。逐项判定 `covered` / `partial` / `missing`。
 
 ## P1 语言与语法
