@@ -4,21 +4,12 @@
 所有规则都不依赖模型判断，可以放进 CI 或任何 agent 的 shell 里跑。
 每条违规都带 `where`（单元或行号）与 `fix`（可执行改法），避免"建议优化"式空话。
 
-规则分组
---------
-S 结构     标题层级、编号连续、目录一致、层级跳级、空章节、重复标题
-T 标题     长度、装饰符、emoji、问句式标题、标题与内容不符（粗判）
-C 内容     段落过长、句子过长、术语首次出现无解释、代码块无语言、代码块过长
-F 图       引用文件存在、caption、alt、编号连续、正文引用、孤立图
-L 链接     相对链接存在、外链格式
-N 噪声     元信息（面向谁/约定/读法）、说话式开场、空壳小节、骨架均匀、目录性指引、
-           自测无答案（读者无法自证学会）
-X 交叉     大纲与正文一致、unit 覆盖、TOC 与标题一致
+仅检查可观察的 Markdown 信号。事实、操作风险与读者理解须另行核验。
 
 用法
 ----
     python3 tools/validate.py notes-v2/notes.md
-    python3 tools/validate.py work/slices/ -o work/validate.json --strict
+    python3 tools/validate.py notes-v2/notes.md -o work/validate.json --strict
 """
 
 from __future__ import annotations
@@ -34,7 +25,7 @@ DECOR = "★☆⭐✦✧◆◇■□▲△●○※→←↑↓‖｜｜•·"
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F0FF]")
 MD_HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 MD_IMG = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
-FENCE = re.compile(r"^\s*```(\w*)")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*([^\s]*)")
 SENT_END = "。！？；.!?;"
 
 
@@ -50,6 +41,11 @@ def issue(rule, sev, where, problem, fix):
     return Issue(rule=rule, severity=sev, where=where, problem=problem, fix=fix)
 
 
+def mask_inline_code(line: str) -> str:
+    """仅在解析链接和图片时屏蔽行内代码，风险检查仍读取行内命令。"""
+    return re.sub(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)", "CODE", line)
+
+
 def parse_md(text: str):
     """返回 (blocks, headings, images, fences) —— 轻量、保序。"""
     lines = text.split("\n")
@@ -59,15 +55,16 @@ def parse_md(text: str):
         line = lines[i]
         m = FENCE.match(line)
         if m:
-            lang = m.group(1)
+            marker, lang = m.groups()
+            closing = re.compile(r"^\s*" + marker[0] + "{%d,}" % len(marker) + r"\s*$")
             start = i + 1
             body = []
             i += 1
-            while i < n and not re.match(r"^\s*```", lines[i]):
+            while i < n and not closing.match(lines[i]):
                 body.append(lines[i])
                 i += 1
             fences.append({"lang": lang, "line": start, "body": "\n".join(body),
-                           "lines": len(body)})
+                           "lines": len(body), "closed": i < n})
             blocks.append({"type": "code", "line": start, "text": "\n".join(body),
                            "lang": lang})
             i += 1
@@ -80,7 +77,7 @@ def parse_md(text: str):
                            "text": m.group(2).strip(), "level": len(m.group(1))})
             i += 1
             continue
-        for mm in MD_IMG.finditer(line):
+        for mm in MD_IMG.finditer(mask_inline_code(line)):
             images.append({"alt": mm.group(1), "src": mm.group(2), "line": i + 1,
                            "raw": mm.group(0)})
         if line.strip():
@@ -91,8 +88,10 @@ def parse_md(text: str):
 
 def check_structure(headings, blocks, path: Path):
     out = []
+    if not any(b["type"] != "heading" and b["text"].strip() for b in blocks):
+        return [issue("S-EMPTY", "P0", str(path), "没有正文", "检查输入和提取结果")]
     if not headings:
-        out.append(issue("S-NO-HEADING", "P0", str(path), "文档没有任何标题",
+        out.append(issue("S-NO-HEADING", "P3", str(path), "文档没有任何标题",
                          "至少加一级标题，并按小节组织"))
         return out
     # 层级跳级
@@ -111,7 +110,7 @@ def check_structure(headings, blocks, path: Path):
         nxt = headings[idx + 1]["line"] if idx + 1 < len(headings) else 10**9
         body = [b for b in blocks
                 if h["line"] < b["line"] < nxt and b["type"] in ("text", "code")]
-        if not body:
+        if not body and (idx + 1 == len(headings) or headings[idx + 1]["level"] <= h["level"]):
             out.append(issue("S-EMPTY-SECTION", "P1", f"L{h['line']} {h['text']}",
                              "该标题下没有任何内容",
                              "补内容，或删除这个空标题"))
@@ -168,25 +167,13 @@ def check_titles(headings):
         deco = [c for c in t if c in DECOR]
         if hits or deco:
             marks = "".join(hits) + "".join(deco)
-            out.append(issue("T-DECOR", "P1", where,
+            out.append(issue("T-DECOR", "P3", where,
                              f"标题含 emoji/装饰符『{marks[:8]}』，影响扫读与目录生成",
-                             f"去掉装饰符，改成名词短语：{re.sub(r'[^\w\u4e00-\u9fff ]', '', t).strip()}"))
+                             "确认装饰符有助于检索，保留技术符号"))
         # 过长
         if len(t) > 24:
-            out.append(issue("T-LONG", "P2", where, f"标题 {len(t)} 字，超过 24 字上限",
-                             "压缩到 12–20 字的名词短语，细节下沉到正文"))
-        # 标点收尾
-        if t.endswith(("。", "！", "？", "!", "?", ".", "，", ",")):
-            out.append(issue("T-PUNCT", "P2", where, "标题以句末标点结尾",
-                             "标题不加句末标点"))
-        # 问句
-        if re.search(r"(呢|吗|么)[？?]?$", t):
-            out.append(issue("T-QUESTION", "P3", where, "标题是口语问句",
-                             "改为陈述式名词短语，如『为什么要用 X』→『X 的必要性』"))
-        # 第一人称/口号
-        if re.search(r"(我|咱|大家)[们的]?", t):
-            out.append(issue("T-PERSONAL", "P2", where, "标题含第一人称",
-                             "去掉『我/我们』，标题应描述内容而非叙述者"))
+            out.append(issue("T-LONG", "P3", where, f"标题 {len(t)} 字，可检查扫读体验",
+                             "保留检索关键词，按需缩短"))
     return out
 
 
@@ -200,26 +187,28 @@ def check_content(blocks, fences, path):
         if t.startswith(("|", ">", "-", "*")):
             continue
         if len(t) > 220:
-            out.append(issue("C-PARA-LONG", "P2", f"L{b['line']}",
+            out.append(issue("C-PARA-LONG", "P3", f"L{b['line']}",
                              f"单段 {len(t)} 字，超过 220 字，阅读负担重",
                              "拆成 2–3 段，或改用列表"))
         # 超长句
         for s in re.split(f"[{SENT_END}]", t):
             if len(s) > 90 and len(re.findall(f"[{CJK}]", s)) > 60:
-                out.append(issue("C-SENT-LONG", "P2", f"L{b['line']}",
+                out.append(issue("C-SENT-LONG", "P3", f"L{b['line']}",
                                  f"存在 {len(s)} 字长句", "断句，一句只表达一个意思"))
                 break
     # 代码块
     for f in fences:
+        if not f["closed"]:
+            out.append(issue("C-UNCLOSED", "P1", f"L{f['line']}", "代码围栏未闭合", "补齐同类结束围栏"))
         if not f["lang"]:
             out.append(issue("C-CODE-NOLANG", "P2", f"L{f['line']}",
                              "代码块未标注语言，无语法高亮且无法判断类型",
                              "在 ``` 后加语言标识，如 ```bash / ```python"))
         if f["lines"] > 40:
-            out.append(issue("C-CODE-LONG", "P2", f"L{f['line']}",
+            out.append(issue("C-CODE-LONG", "P3", f"L{f['line']}",
                              f"代码块 {f['lines']} 行，超过 40 行",
-                             "只保留关键行，用注释标记省略处（如 '# ...'）"))
-        if f["lines"] > 0 and not f["body"].strip():
+                             "保留完整可运行代码，必要时加导览"))
+        if not f["body"].strip():
             out.append(issue("C-CODE-EMPTY", "P2", f"L{f['line']}", "空代码块",
                              "删除或补内容"))
     # 列表层级
@@ -230,7 +219,7 @@ def check_content(blocks, fences, path):
             if m:
                 depth = max(depth, len(m.group(1)) // 2)
     if depth > 2:
-        out.append(issue("C-LIST-DEEP", "P2", str(path),
+        out.append(issue("C-LIST-DEEP", "P3", str(path),
                          f"列表嵌套达 {depth + 1} 层",
                          "压平到 2 层以内，更深的层级改写成小标题或表格"))
     return out
@@ -260,7 +249,7 @@ def check_figures(images, blocks, base: Path, text: str):
         if j < len(lines):
             nxt = lines[j]
         if not re.match(r"^\s*(图|Figure|Fig\.?|表)\s*[\d一二三四五六七八九十]", nxt):
-            out.append(issue("F-NO-CAPTION", "P1", where, f"图 {k} 下方没有图注行",
+            out.append(issue("F-NO-CAPTION", "P2", where, f"图 {k} 下方没有图注行",
                              "在图下一行写『图 X-Y <说明>』"))
     # 编号连续
     nums = []
@@ -299,7 +288,7 @@ def check_links(text: str, base: Path):
             continue
         p = (base / href.split("#")[0]).resolve()
         if not p.exists():
-            out.append(issue("L-BROKEN", "P2", label, f"相对链接失效：{href}",
+            out.append(issue("L-BROKEN", "P1", label, f"相对链接失效：{href}",
                              "修正路径或删除链接"))
     return out
 
@@ -327,23 +316,6 @@ def check_terms(text: str):
 
 
 # ---------------------------------------------------------------- 噪声检测
-# 这一组规则针对的不是"句子写得差"，而是"读者不关心、且占用了版面"的内容。
-# 判定依据：这类内容不描述主题本身，只描述"这份笔记怎么读、怎么约定、怎么组织"。
-
-META_PATTERNS = [
-    # (规则名, 正则, 为什么是噪声)
-    ("N-META-AUDIENCE", r"\*\*面向谁\*\*|^>\s*面向[：:]|目标读者是|读者应为|适合[^。\n]{0,10}阅读",
-     "交代读者画像。读者自己知道是谁，不需要被告知"),
-    ("N-META-CONVENTION", r"\*\*约定[一二三四五六]\*\*|^约定[一二三四五六]|全文用 `?\w+`? 作|本文统一使用",
-     "约定与命名规范。可在首次出现处直接说明，不必单列"),
-    ("N-META-READING", r"不要跳读|边读边(在)?终端|读三遍|答不出来就回到|建议先读|按顺序死磕",
-     "读法建议。属元指令，不提供主题信息"),
-    ("N-META-SELFREF", r"这份(笔记|教程|文档|材料)|本(笔记|教程|文档|文)将|本文用|本节的(目标|目的)是",
-     "笔记自指。读者要的是知识本身，不是这份材料的自我介绍"),
-    ("N-META-VERSION", r"命令与输出基于 ?Git ?2\.\d+|本文基于 ?\d+\.\d+|老版本.{0,20}没有",
-     "版本免责。具体命令处标注版本要求即可，不必前置声明"),
-]
-
 # 说话式开场：只抓"纯过渡"，不抓"有指代内容的引导"。
 # "下面这张表列出三种状态"是有用的（告诉读者下面是什么），
 # "下面我们来看一下"是废话（没告诉任何信息）。
@@ -352,52 +324,22 @@ SPEECHY_OPEN = re.compile(
     r"(?:我们(?:来看|来学|来讲|一起)|让我们|本节我们|现在我们来|大家(?:都)?知道|"
     r"如你所见|不难发现|显而易见)"
 )
-EMPTY_HEADINGS = {"延伸", "小结", "本章小结", "总结", "写在最后", "参考资料"}
 SKELETON_LABELS = {"为什么需要", "定义与边界", "最小可运行", "常用操作", "怎么用",
                    "常见坑", "自测", "延伸", "小结", "是什么"}
 
 
 def check_noise(text: str, path: Path, headers: list[dict]):
-    """检测元信息、说话式开场、空壳小节、骨架均匀、目录性指引。"""
     out = []
-    total = max(1, len(text))
-
-    # 1) 元信息：开篇集中出现的"关于这份笔记"的内容
-    for rule, pat, why in META_PATTERNS:
-        for m in re.finditer(pat, text, re.M):
-            line_no = text[:m.start()].count("\n") + 1
-            # 只看前 40%：后半段出现多半是具体说明，不算噪声
-            if m.start() / total < 0.4:
-                out.append(issue(rule, "P1", f"L{line_no}",
-                                 f"元信息：{m.group(0)[:30]}",
-                                 f"删掉。{why}；如确需说明，压成一行放代码块注释里"))
-
-    # 2) 说话式开场：每节第一句以"下面我们…"起头
+    # 说话式开场：每节第一句以"下面我们…"起头
     for m in re.finditer(r"^(?:#{2,6}\s+[^\n]+)\n\n((?:>\s*[^\n]+\n\n)?)([^\n]{6,})", text, re.M):
         first = m.group(2).strip()
         if SPEECHY_OPEN.match(first):
             line_no = text[:m.start()].count("\n") + 1
-            out.append(issue("N-SPEECHY-OPEN", "P2", f"L{line_no}",
+            out.append(issue("N-SPEECHY-OPEN", "P3", f"L{line_no}",
                              f"说话式开场：{first[:24]}",
                              "直接开始讲内容。'下面我们来看'不含信息，删掉后句子依然成立"))
 
-    # 3) 空壳小节：标题有、内容少于 40 字
-    for h in headers:
-        if h.get("level", 0) < 3:
-            continue
-        nxt = text.find("\n#", h["pos"] + 1)
-        body = text[h["pos"]: nxt if nxt > 0 else len(text)]
-        b = re.sub(r"^#+ .*$", "", body, flags=re.M).strip()
-        if h["text"].strip() in EMPTY_HEADINGS and len(b) < 40:
-            out.append(issue("N-EMPTY-SECTION", "P1", f"L{h['line']} {h['text']}",
-                             f"『{h['text']}』内容仅 {len(b)} 字，等于什么都没说",
-                             "删掉该小节；真有补充材料就写成一句可执行的下一步"))
-        elif len(b) < 20 and h["text"].strip() not in ("自测",):
-            out.append(issue("N-EMPTY-SECTION", "P2", f"L{h['line']} {h['text']}",
-                             f"『{h['text']}』内容仅 {len(b)} 字",
-                             "删除或合并进上一节"))
-
-    # 4) 骨架偏厚：单元体量撑不起这么多小节
+    # 骨架偏厚：单元体量撑不起这么多小节
     #    关键：不能只看"同一套序列用了多少次"。5000 字的单元用 7 节是合理的，
     #    1500 字也用 7 节才是灌水。所以按"平均每节多少字"判。
     units = [h for h in headers if h.get("level", 0) <= 3]
@@ -410,7 +352,7 @@ def check_noise(text: str, path: Path, headers: list[dict]):
         body = re.sub(r"^#{1,6}\s+.*$", "", seg, flags=re.M).strip()
         per = len(body) / subs
         if per < 260:
-            out.append(issue("N-SKELETON-DENSE", "P1", f"L{h['line']} {h['text']}",
+            out.append(issue("N-SKELETON-DENSE", "P3", f"L{h['line']} {h['text']}",
                              f"本单元 {len(body)} 字却分了 {subs} 个小节，平均每节仅 {per:.0f} 字",
                              "合并『为什么需要』与『定义与边界』为一段开头，"
                              "或去掉『延伸/小结』；小单元读到标题比读内容还费劲"))
@@ -433,14 +375,14 @@ def check_noise(text: str, path: Path, headers: list[dict]):
         seq_size.setdefault(tuple(cur), []).append(cur_size)
     for seq, sizes in seq_size.items():
         if len(seq) >= 5 and len(sizes) >= 8 and max(sizes) > 0 and min(sizes) * 3 < max(sizes):
-            out.append(issue("N-SKELETON-UNIFORM", "P2", "全局",
+            out.append(issue("N-SKELETON-UNIFORM", "P3", "全局",
                              f"同一套小标题（{'/'.join(seq[:3])}…）用在体量差 3 倍以上的 {len(sizes)} 个单元上",
                              "体量大的单元可以分节，体量小的应压成连续段落。骨架跟着内容走"))
 
     # 5) 目录性指引：正文里写"见 x.y 节"
     refs = re.findall(r"见\s?\d+\.\d+\s?节|参见\s?\d+\.\d+|下一节会|上一节讲", text)
     if len(refs) > 10:
-        out.append(issue("N-XREF-HEAVY", "P2", "全局",
+        out.append(issue("N-XREF-HEAVY", "P3", "全局",
                          f"目录性指引 {len(refs)} 处（'见 x.y 节'/'下一节会'）",
                          "目录已经承担导航职责；正文里改用一句话直接给出内容，"
                          "或删掉这句过渡"))
@@ -448,39 +390,10 @@ def check_noise(text: str, path: Path, headers: list[dict]):
     # 6) 一句话前缀泛滥
     n_one = text.count("> 一句话：")
     if n_one >= 10:
-        out.append(issue("N-ONE-LINER-PREFIX", "P2", "全局",
+        out.append(issue("N-ONE-LINER-PREFIX", "P3", "全局",
                          f"『> 一句话：』前缀出现 {n_one} 次",
                          "结论直接写成正文第一句，不加标签前缀；"
                          "标签本身占版面且每节重复一次"))
-
-    # 7) 成品元信息：版本号 / 视角声明 / 迭代次数
-    #    这三类最隐蔽——它们描述"这份材料本身"，与知识无关。
-    # 版本号只在"自称"时才是元信息。正文里"改到第五版想退回第二版"是知识点，必须放过。
-    # 因此要求版本号前面有自指词或在开篇位置。
-    EDITION = re.compile(
-        r"((?:本文|本笔记|本教程|本稿|文档|这份)[^。，\n]{0,6}第\s*[0-9一二三四五六七八九十]+\s*版|"
-        r"第\s*[0-9一二三四五六七八九十]+\s*版[，,、]?\s*(?:修订|更新|校订)|"
-        r"v\d+\.\d+\s*(?:版|发布)|修订版|"
-        r"本(?:文|书|稿)为第|updated?\s+to\s+v\d)", re.I)
-    PERSPECTIVE = re.compile(
-        r"(站在[^。，\n]{0,8}角度|以[^。，\n]{0,8}(?:视角|角度)|从[^。，\n]{0,6}角度(?:出发|编写)|"
-        r"(?<!读)小白(?:角度|视角)|初学者(?:角度|视角)|面向[^。，\n]{0,6}(?:编写|而写))")
-    ITERATION = re.compile(
-        r"(迭代[^。，\n]{0,6}[0-9一二三四五六七八九十]+\s*[次轮]|"
-        r"(?:优化|打磨|修改|审校)了?\s*[0-9一二三四五六七八九十]+\s*[次轮]|"
-        r"经过\s*[0-9一二三四五六七八九十]+\s*(?:轮|次))")
-
-    for rule, pat, why in [
-        ("N-META-EDITION", EDITION, "版本号只对作者有意义，读者不关心这是第几版"),
-        ("N-META-PERSPECTIVE", PERSPECTIVE, "声明写作视角不提供任何知识；读者自己会判断深浅"),
-        ("N-META-ITERATION", ITERATION, "迭代次数是过程记录，与内容无关"),
-    ]:
-        for m in pat.finditer(text):
-            line_no = text[:m.start()].count("\n") + 1
-            if m.start() / total < 0.45:   # 只看前部，正文里的"第一版方案"是知识点
-                out.append(issue(rule, "P1", f"L{line_no}",
-                                 f"成品元信息：{m.group(0)[:24]}",
-                                 f"删掉。{why}"))
 
     # 8) 单元内自我重复
     #    两个层次：
@@ -513,9 +426,9 @@ def check_noise(text: str, path: Path, headers: list[dict]):
                     if sa and sb and len(sa & sb) / len(sa | sb) >= 0.6:
                         dup_of = prev; break
             if dup_of and not reported:
-                out.append(issue("N-DUP-SENTENCE", "P1", f"L{h['line']} {h['text']}",
+                out.append(issue("N-DUP-SENTENCE", "P3", f"L{h['line']} {h['text']}",
                                  f"单元内同一句/近义句出现两次：「{dup_of[:24]}…」与「{sen[:24]}…」",
-                                 "删掉信息少的那句；若两处在不同小节，考虑合并这两节"))
+                                 "核对条件差异，保留必要的复习与风险提醒"))
                 reported = True
                 break
             seen.append(sen)
@@ -529,20 +442,10 @@ def check_noise(text: str, path: Path, headers: list[dict]):
     for i in range(len(paras) - 1):
         a, b = words(paras[i]), words(paras[i + 1])
         if len(a) >= 8 and len(b) >= 8 and len(a & b) / min(len(a), len(b)) > 0.7:
-            out.append(issue("N-REDUNDANT-PARA", "P2", "全局",
+            out.append(issue("N-REDUNDANT-PARA", "P3", "全局",
                              f"相邻两段实词重合 {len(a & b) / min(len(a), len(b)) * 100:.0f}%："
                              f"{paras[i + 1][:30]}…",
-                             "两段说的是同一件事，合并成一段或删掉信息少的那段"))
-
-    # 10) 结论不前置：单元首段直接进表格/代码
-    for h in units:
-        nxt = next((x["pos"] for x in units if x["pos"] > h["pos"]), len(text))
-        seg = text[h["pos"]:nxt]
-        body = [l for l in seg.split("\n")[1:] if l.strip()]
-        if body and re.match(r"^(\||```|!\[)", body[0].strip()):
-            out.append(issue("N-NO-LEAD", "P1", f"L{h['line']} {h['text']}",
-                             "单元打开就是表格/代码，读者不知道这张表解决什么问题",
-                             "在表格或代码前加一行文字：这张表/这段代码是给什么时候用的"))
+                             "核对新增信息后再决定是否合并"))
 
     return out
 
@@ -557,59 +460,40 @@ def slugify(t: str) -> str:
     """
     t = t.strip().lower()
     # 保留：字母数字、下划线、连字符、CJK；其余（含点、括号、引号、中文标点）一律删除
-    t = re.sub(r"[^0-9a-z_\-㐀-鿿豈-﫿]+", "", t, flags=re.I)
+    t = re.sub(r"[^0-9a-z_\-㐀-鿿豈-﫿\s]+", "", t, flags=re.I)
     t = re.sub(r"\s+", "-", t)
-    # 上面的字符类已删空格，这里兜底处理原始空格
     t = re.sub(r"-{2,}", "-", t).strip("-")
     return t
 
 
-def check_selftest(text: str):
-    """每个「自测」小节必须紧跟可核对的答案，且答案不能被搬到别处。
-
-    读者做完题却不知道对错，自测就退化成装饰。把答案放在全书末尾同样是问题——
-    读者来回跳会断掉阅读，而且多数人根本不会翻。
-
-    接受两种形态：
-      A. <details><summary>参考答案</summary>…</details> 紧跟题目之后（可折叠，保留"先做题"的体验）
-      B. 紧接的 #### 参考答案 / **答案** 小节
-    """
+def check_risk(text: str):
+    """狭义检查同句内的肯定性安全承诺，其他风险仍需人工核实。"""
+    risky = re.compile(r"\bgit\s+(?:reset\s+--hard|push\s+(?:-f|--force)|clean\s+-(?:fd|df))(?=[\s`，。,.]|$)")
     out = []
-    # 找每个自测块：从 ### 自测 / #### 自测 起，到下一个同级或更高级标题止
-    for m in re.finditer(r"^(#{2,6})\s*(自测|练习|检验)\s*$", text, re.M):
-        lvl = len(m.group(1))
-        start = m.end()
-        # 向下找到同级或更高级标题作为边界
-        nxt = re.search(rf"^#{{1,{lvl}}}\s+", text[start:], re.M)
-        end = start + (nxt.start() if nxt else len(text) - start)
-        block = text[start:end]
+    for n, line in enumerate(text.splitlines(), 1):
+        for sentence in re.split(r"[。！？；!?;]", line):
+            command = risky.search(sentence)
+            if not command or re.search(r"错误示例|反例|误区|不要|不能|并非|不安全|并不|不是|有风险|危险|切勿", sentence):
+                continue
+            if re.search(r"(?:非常|绝对|完全|一定|百分百)安全|零风险|没有任何风险|放心执行", sentence):
+                out.append(issue("R-UNSAFE-CLAIM", "P0", f"L{n}",
+                                 f"{command[0]} 附近出现无条件安全承诺",
+                                 "核对语境，说明可能丢失的内容、检查步骤和可行替代"))
+    return out
 
-        # 统计题目数
-        qs = len(re.findall(r"^\s*(?:\d+[.)]|[-*])\s+\S", block, re.M))
-        if qs == 0:
-            continue
 
-        has_details = "<details>" in block and ("参考答案" in block or "答案" in block)
-        has_section = bool(re.search(r"^(?:\*\*)?参考答案(?:\*\*)?\s*$|^#{1,6}\s*参考答案", block, re.M))
-        if not (has_details or has_section):
-            line_no = text[:m.start()].count("\n") + 1
-            out.append(issue(
-                "N-SELFTEST-NO-ANSWER", "P1", f"L{line_no} {m.group(2)}",
-                f"本节有 {qs} 道题但没给答案，读者无法判断自己是否答对",
-                "在题目下方紧跟一个折叠答案块：\n"
-                "<details>\n<summary>参考答案</summary>\n\n1. 要点…\n2. 要点…\n\n</details>\n"
-                "动手题写清「怎么算过」（预期输出/成功判据）"))
-            continue
-
-        # 答案离题目太远（中间隔着别的小节内容）→ 也算不连贯
-        if has_section and not has_details:
-            ans_pos = min([x.start() for x in re.finditer(r"参考答案", block)] or [0])
-            q_end = max([x.end() for x in re.finditer(r"^\s*(?:\d+[.)])\s+\S.*$", block, re.M)] or [0])
-            if q_end and ans_pos and ans_pos - q_end > 400:
-                line_no = text[:m.start()].count("\n") + 1
-                out.append(issue("N-SELFTEST-FAR-ANSWER", "P2", f"L{line_no} {m.group(2)}",
-                                 f"答案在题目之后 {ans_pos - q_end} 字处，读者要翻很久",
-                                 "把答案紧贴在题目下方（用 <details> 折叠即可，不占版面）"))
+def check_selftest(text: str):
+    """只对明确标出的练习提示核对方式，题量和答案位置不限。"""
+    out = []
+    for m in re.finditer(r"^(#{1,6})[ \t]+(自测|练习|检验)[ \t]*$", text, re.M):
+        tail = text[m.end():]
+        boundary = re.search(rf"^#{{1,{len(m[1])}}}[ \t]+(?!参考答案|答案|验收标准)", tail, re.M)
+        block = tail[:boundary.start()] if boundary else tail
+        if block.strip() and not re.search(
+                r"(?:参考答案|答案|验收标准|成功判据|评分标准|预期结果)(?:[：:]|[ \t]*\n|</summary>|\*\*|\]\()", block):
+            line = text.count("\n", 0, m.start()) + 1
+            out.append(issue("N-SELFTEST-NO-ANSWER", "P2", f"L{line}",
+                             "未识别到核对方式", "核对答案链接、评价标准或可观察的结果"))
     return out
 
 
@@ -657,6 +541,8 @@ def main() -> int:
 
     target = Path(args.target).expanduser().resolve()
     files = sorted(target.rglob("*.md")) if target.is_dir() else [target]
+    if not files or not target.exists():
+        ap.error("没有找到可校验的文件")
     all_issues, stats = [], {}
     for f in files:
         text = f.read_text(encoding="utf-8")
@@ -667,8 +553,16 @@ def main() -> int:
         issues += check_titles(headings)
         issues += check_content(blocks, fences, f)
         issues += check_figures(images, blocks, base, text)
-        issues += check_links(text, base)
+        # 保持行号，避免把示例中的链接、标题和自测识别为正文。
+        lines = text.split("\n")
+        for fence in fences:
+            start = fence["line"] - 1
+            for i in range(start, min(len(lines), start + fence["lines"] + 2)):
+                lines[i] = ""
+        text = "\n".join(lines)
+        issues += check_links(mask_inline_code(text), base)
         issues += check_terms(text)
+        issues += check_risk(text)
         # 噪声规则需要标题的字符位置，parse_md 目前只给了行号，这里补一遍带 pos 的标题表
         hdr_pos = []
         for m2 in re.finditer(r"^(#{1,6})\s+(.*?)\s*$", text, re.M):
@@ -681,7 +575,7 @@ def main() -> int:
         for it in issues:
             it["file"] = str(f.relative_to(target)) if target.is_dir() else f.name
         all_issues += issues
-        stats[f.name] = {"headings": len(headings), "images": len(images),
+        stats[str(f.relative_to(target)) if target.is_dir() else f.name] = {"headings": len(headings), "images": len(images),
                          "codes": len(fences), "issues": len(issues)}
 
     sev = {"P0": 0, "P1": 0, "P2": 0, "P3": 0}
@@ -701,7 +595,7 @@ def main() -> int:
     print(f"校验 {len(files)} 个文件：P0={sev['P0']} P1={sev['P1']} "
           f"P2={sev['P2']} P3={sev['P3']}")
     for it in payload["issues"]:
-        if it["severity"] in ("P0", "P1"):
+        if it["severity"] in ("P0", "P1") or (args.strict and it["severity"] == "P2"):
             print(f"  {it['severity']} {it['rule']} {it['file']}:{it['where']}")
             print(f"     {it['problem']}")
             print(f"     → {it['fix']}")

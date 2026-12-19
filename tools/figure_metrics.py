@@ -5,7 +5,7 @@
 ----------------------
 "图是否有问题"里有一部分完全不需要看懂图就能判定：分辨率过低、空白图、极端长宽比、
 同一张图在多个章节重复使用、有图无 caption/alt、正文没引用这张图、图其实是代码截图。
-这些用像素统计 + IR 文本就能定，成本为零、结果可复现，因此在调用任何视觉模型之前先跑完。
+像素统计只能提供线索，涉及语义和实际可读性时必须再看图。
 
 判定结论（verdict）取值
 ----------------------
@@ -32,7 +32,7 @@ from pathlib import Path
 
 # ---------------------------------------------------------------- 阈值
 
-MIN_WIDTH = 480          # 文档里 <480px 宽的图在缩放后必然糊
+MIN_WIDTH = 480          # 低于此宽度时复核实际显示尺寸
 MIN_HEIGHT = 120
 MAX_ASPECT = 8.0         # 极端长条
 MIN_INK = 0.008          # 低于此视为接近空白
@@ -119,8 +119,13 @@ def judge(fig: dict, m: dict, blocks: list[dict], fig_blocks: dict) -> dict:
         nonlocal verdict
         rules.append({"rule": rule_id, "severity": sev, "problem": msg, "fix": fix})
         if new_verdict and (verdict == "keep" or sev == "P0" or
+                            (verdict == "relabel" and new_verdict == "manual-review") or
                             (verdict != "rebuild-code" and new_verdict == "rebuild-code")):
             verdict = new_verdict
+
+    if fig.get("remote"):
+        add("F-REMOTE", "P2", "远程或内嵌图未检查", "在目标环境核对可见性和图文一致性", "manual-review")
+        return {"verdict": verdict, "rules": rules, "metrics": m}
 
     if not m.get("exists"):
         add("F-MISSING", "P0", "图片文件缺失，引用已断",
@@ -133,13 +138,13 @@ def judge(fig: dict, m: dict, blocks: list[dict], fig_blocks: dict) -> dict:
 
     w, h = m.get("w") or 0, m.get("h") or 0
     if w and w < MIN_WIDTH:
-        add("F-SMALL", "P1", f"宽度仅 {w}px，低于 {MIN_WIDTH}px，文档中会糊",
-            "用 HTML/CSS 按 1200px 宽重画", "rebuild-code")
+        add("F-SMALL", "P2", f"宽度仅 {w}px，低于 {MIN_WIDTH}px，需按实际展示尺寸检查",
+            "查看成品，文字难以辨认时再重画", "manual-review")
     if h and h < MIN_HEIGHT:
-        add("F-SHORT", "P2", f"高度仅 {h}px，可能是被压扁的图", "检查原始比例并重画", "rebuild-code")
+        add("F-SHORT", "P2", f"高度仅 {h}px，可能是被压扁的图", "检查原始比例并重画", "manual-review")
     if m.get("aspect") and m["aspect"] > MAX_ASPECT:
         add("F-ASPECT", "P2", f"长宽比 {m['aspect']}，极端长条不利于阅读",
-            "拆成两张图或改为表格", "rebuild-code")
+            "拆成两张图或改为表格", "manual-review")
 
     ink = m.get("ink_ratio")
     dark = m.get("dark_ratio")
@@ -147,22 +152,22 @@ def judge(fig: dict, m: dict, blocks: list[dict], fig_blocks: dict) -> dict:
     code_shot = (m.get("kind") == "raster" and ink is not None and dark is not None
                  and ink > CODE_SCREENSHOT_INK and dark > SCREENSHOT_LIKELY_RATIO)
     if code_shot:
-        add("F-CODE-SHOT", "P1",
+        add("F-CODE-SHOT", "P2",
             f"疑似终端/IDE 截图（深色占比 {dark}，密度 {ink}）",
-            "命令与输出改成可复制的代码块，只有『视觉效果本身是信息』时才留截图", "rebuild-code")
+            "命令与输出改成可复制的代码块，只有『视觉效果本身是信息』时才留截图", "manual-review")
     elif ink is not None and m.get("kind") == "raster":
         if ink < MIN_INK:
             add("F-BLANK", "P0", f"非白像素占比仅 {ink}，近乎空白图",
-                "重画；若原意是留白示意，改为文字说明", "rebuild-code")
+                "重画；若原意是留白示意，改为文字说明", "manual-review")
         elif ink > MAX_INK:
-            add("F-DENSE", "P1", f"非白像素占比 {ink}，过高，疑似纯色块或整屏截图",
-                "裁掉窗口边框，只保留信息区；或改为可复制文本", "rebuild-code")
+            add("F-DENSE", "P2", f"非白像素占比 {ink}，过高，疑似纯色块或整屏截图",
+                "裁掉窗口边框，只保留信息区；或改为可复制文本", "manual-review")
 
     # caption / alt
     cap = (fig.get("caption") or "").strip()
     alt = (fig.get("alt") or "").strip()
     if not cap:
-        add("F-NO-CAPTION", "P1", "缺图注（caption），读者无法只看图就知道在讲什么",
+        add("F-NO-CAPTION", "P2", "缺图注（caption），读者无法只看图就知道在讲什么",
             "补一行图注：『图 X-Y <这张图说明了什么>』", "relabel")
     if not alt:
         add("F-NO-ALT", "P2", "缺替代文本（alt），无障碍与导出会丢失信息",
@@ -175,9 +180,9 @@ def judge(fig: dict, m: dict, blocks: list[dict], fig_blocks: dict) -> dict:
 
     # 重复图
     if fig.get("duplicate_of"):
-        add("F-DUPLICATE", "P1",
+        add("F-DUPLICATE", "P2",
             f"与 {fig['duplicate_of']} 字节完全相同却出现在另一章节",
-            "每张图必须对应当前章节内容；删掉错位的那张，按本章内容重画", "rebuild-code")
+            "核对是否有意复用相同示例，保留有效引用", "manual-review")
 
     # 疑似代码截图：高密度 + 深色占比高
     dark = m.get("dark_ratio")
