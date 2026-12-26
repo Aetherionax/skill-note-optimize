@@ -950,11 +950,12 @@ def main() -> int:
             m["doc"] = b.doc
             figs.append(m)
     (outdir / "figure_manifest.json").write_text(
-        json.dumps({"figures": figs, "count": len(figs)}, ensure_ascii=False, indent=2),
+        json.dumps({"schema_version": 1, "figures": figs, "count": len(figs)}, ensure_ascii=False, indent=2),
         encoding="utf-8")
 
     # 写 outline
     outline = {
+        "schema_version": 1,
         "documents": [{"doc": d.doc_id, "src": d.src, "kind": d.src_kind,
                        "blocks": len(d.blocks), "limitations": d.limitations} for d in docs],
         "source_kinds": kinds,
@@ -978,6 +979,7 @@ def main() -> int:
         json.dumps(outline, ensure_ascii=False, indent=2), encoding="utf-8")
 
     (outdir / "intake.json").write_text(json.dumps({
+        "schema_version": 1,
         "input": str(inp),
         "outdir": str(outdir),
         "files": [str(p) for p in files],

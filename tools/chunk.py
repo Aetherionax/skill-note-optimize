@@ -275,6 +275,7 @@ def main() -> int:
         u.pop("blocks", None)
 
     plan = {
+        "schema_version": 1,
         "budget": {
             "max_chars": args.max_chars,
             "concurrency": args.concurrency,

@@ -1,18 +1,8 @@
----
-name: note-figure
-description: 审核学习笔记里图片与文字是否一致、图能否正确表达知识点、是否需要优化或重构图片；用 HTML/CSS 代码出图（而非图片生成模型）重构概念图、流程图、对比图，并做裁切/空白/溢出/文字模糊的门禁检查。当笔记里存在图与正文不符、图模糊、图缺说明、图是截图、图多章节重复、图版式差或需要新增示意图时使用。
-whenToUse: 需要判断一张图该保留还是重画时；需要用代码生成干净的示意图时；需要核对图文一致性时；需要把终端截图换成可复制代码时。
----
-
 # 图文审核与图片重构
 
 ## 一、先做确定性检测（初筛）
 
-> **命令怎么调**：本节所有命令用工具包启动器 `note-kit`。它自动定位工具包与 Python，
-> 可以在任意目录执行。若 `note-kit` 不在 PATH 里，用绝对路径调用：
-> `<KIT>/tools/note-kit`（`<KIT>` = 本工具包根目录，即含 `tools/` 的那一层）
-> 先确认环境：`note-kit where`（会检查 Pillow / python-docx / Chrome）。
-> 也可以把 `<KIT>/tools` 加入 PATH，之后直接用 `note-kit`。
+> 调用约定见 `SKILL.md`：先 `note-kit where`，然后在工具包根目录用 `note-kit` 命令（不用 cd）。
 
 ```bash
 note-kit figures work --verbose

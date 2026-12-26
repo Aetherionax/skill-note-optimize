@@ -15,10 +15,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+
+SCHEMA_VERSION = 1
+RULESET_VERSION = "2026-12-26.2"
+TOOL_VERSION = "2.0.0"
 
 CJK = r"\u3400-\u9fff"
 DECOR = "★☆⭐✦✧◆◇■□▲△●○※→←↑↓‖｜｜•·"
@@ -532,11 +538,30 @@ def check_toc(text: str):
     return out
 
 
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def tree_sha256(files: list[Path], root: Path) -> str:
+    h = hashlib.sha256()
+    for f in sorted(files, key=lambda x: str(x.relative_to(root))):
+        rel = str(f.relative_to(root)).replace("\\", "/")
+        h.update(rel.encode("utf-8")); h.update(b"\0")
+        h.update(file_sha256(f).encode("ascii")); h.update(b"\n")
+    return h.hexdigest()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("target")
     ap.add_argument("-o", "--out", default=None)
     ap.add_argument("--strict", action="store_true", help="P2 也算失败")
+    ap.add_argument("--no-fingerprint", action="store_true",
+                    help="诊断用：不写入 target_sha256 等发布字段（不用于 release gate）")
     args = ap.parse_args()
 
     target = Path(args.target).expanduser().resolve()
@@ -585,9 +610,26 @@ def main() -> int:
     for it in all_issues:
         by_rule[it["rule"]] = by_rule.get(it["rule"], 0) + 1
 
-    payload = {"target": str(target), "files": stats, "severity": sev,
+    payload = {"schema_version": SCHEMA_VERSION,
+               "ruleset_version": RULESET_VERSION,
+               "tool": "note-kit validate",
+               "tool_version": TOOL_VERSION,
+               "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "strict": bool(args.strict),
+               "target": str(target), "files": stats, "severity": sev,
                "by_rule": dict(sorted(by_rule.items(), key=lambda x: -x[1])),
                "issues": sorted(all_issues, key=lambda x: (x["severity"], x["file"]))}
+    if not args.no_fingerprint:
+        payload["target_sha256"] = tree_sha256(files, target) if target.is_dir() else file_sha256(target)
+        payload["file_sha256"] = {
+            (str(f.relative_to(target)) if target.is_dir() else f.name): file_sha256(f)
+            for f in files
+        }
+        mp = (target.parent if target.is_file() else target) / "manifest.json"
+        if mp.exists():
+            payload["manifest_sha256"] = file_sha256(mp)
+            payload["manifest_notes_sha256"] = (json.loads(mp.read_text(encoding="utf-8"))
+                                                 .get("notes_sha256"))
     out = Path(args.out) if args.out else None
     if out:
         out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

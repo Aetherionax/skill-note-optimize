@@ -74,6 +74,11 @@ PYEOF
              exec "$PY" "$KIT/tools/render_figure.py" "$@" ;;
   assemble)  exec "$PY" "$KIT/tools/assemble.py" "$@" ;;
   validate)  exec "$PY" "$KIT/tools/validate.py" "$@" ;;
+  gate)      exec "$PY" "$KIT/tools/gate.py" "$@" ;;
+  status)    exec "$PY" "$KIT/tools/state.py" "$@" ;;
+  reports)   exec "$PY" "$KIT/tools/reports.py" "$@" ;;
+  audit)     exec "$PY" "$KIT/tools/prompt_audit.py" "$@" ;;
+  version)   echo "note-kit 2.0.0 (schema 1, ruleset 2026-12-26.2)" ;;
   themes)
     # 把主题复制到用户工作目录，供 work/html/ 里的图外链引用
     dest="${1:-themes}"
@@ -87,7 +92,7 @@ PYEOF
     ;;
   *)
     echo "未知子命令: $cmd" >&2
-    echo "可用: where | extract | chunk | figures | render | assemble | validate | themes" >&2
+    echo "可用: where | extract | chunk | figures | render | assemble | validate | gate | status | reports | audit | themes | version" >&2
     exit 2
     ;;
 esac

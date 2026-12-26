@@ -179,6 +179,7 @@ def render_one(chrome: str, html: Path, outdir: Path, width: int,
         ink = round(dark / total, 5) if total else 0.0
     data = png.read_bytes()
     rec = {
+        "schema_version": 1,
         "file": str(html),
         "png": str(png),
         "ok": True,

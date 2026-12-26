@@ -1,46 +1,104 @@
 # skill-note-optimize
 
-把已有笔记整理成适合目标读者使用的材料。可以只审核问题，也可以按原稿改写、检查图文并导出。笔记的用途决定改写深度。查命令时能快速定位，排错时能区分原因，学操作时能验证结果，复盘时能还原当时的决定。
+把已有学习笔记整理成**读者真的能用**的材料：只审核、按原稿改写、图文复核、装配导出与最终验收。
 
-**先读 [编辑与验收标准](rubric/gate.md)**。这里统一规定适用范围、风险、证据、自测和严重度。[写作示例](templates/unit-template.md) 展示同一个 Git 知识点如何分别写成速查、操作和原理说明。
+**一句话定位**：让读者读完之后，能在声明的条件下把这件事做成。  
+深度轴是**学习有效性（读者任务完成度）**——不是字数、不是漂亮、不是覆盖率。详见 [POSITIONING.md](POSITIONING.md)。
 
-## 选择入口
+## 30 秒上手
 
-| 需要 | 做法 |
+```bash
+./tools/note-kit where
+./tools/note-kit extract fixtures/git-notes-clean/notes.md -o demo-work
+./tools/note-kit chunk demo-work
+./tools/note-kit assemble demo-work -o demo-out
+./tools/note-kit validate demo-out/notes.md -o demo-out/validate.json --strict
+./tools/note-kit gate demo-out/notes.md --report demo-out/validate.json --strict
+./tools/note-kit status demo-work --out demo-out
+```
+
+这条 clean 路径应当一路退出码 0。想验证门禁能抓错，再跑故意有问题的样本：
+
+```bash
+./tools/note-kit extract fixtures/git-notes-broken/notes.md -o work
+./tools/note-kit chunk work
+./tools/note-kit assemble work -o notes-v2
+./tools/note-kit validate notes-v2/notes.md -o notes-v2/validate.json
+```
+
+**这个例子最后应返回 1**。样本故意包含把危险操作描述为非常安全的句子，应看到 `R-UNSAFE-CLAIM`。上面的命令没有改写正文；脚本负责解析、分块、图检、装配和校验，不调用大模型。要做内容修订，在装配前执行下面的编辑步骤，然后重新装配和检查。
+
+## 从哪里开始
+
+| 你需要 | 做法 |
 |---|---|
+| 在支持 Agent Skills 的宿主里使用 | 加载 [`.agents/skills/note-optimize/SKILL.md`](.agents/skills/note-optimize/SKILL.md)。**这是唯一入口**（旧的 note-intake / note-rubric / note-figure / note-verify 已收为它的 references） |
 | 直接在聊天中使用 | 复制 [单窗口提示词](prompts/00-all-in-one.md)，附原文和用途 |
-| 使用支持 Skills 的智能体 | 按宿主规则加载 [.agents/skills](.agents/skills)，从 note-audit 开始 |
-| 检查现有 Markdown | 直接运行 `./tools/note-kit validate 文件.md` |
-| 处理长文、多文件或图片 | 运行下方流程，用 AI 或人工完成内容判断和改写 |
+| 检查一份 Markdown | `./tools/note-kit validate 文件.md -o report.json [--strict]` |
+| 看现在到哪一步 | `./tools/note-kit status work --out notes-v2`（写 `work/state.json`） |
+| 看提示词是否膨胀/断链 | `./tools/note-kit audit` |
 
 可直接这样描述任务：
 
 > 把这份 Git 笔记整理给已经会用终端、经常忘记参数的同事。开头保留速查表，排错章节保留原报错和失败记录。核对版本差异，说明危险操作的后果。另存 Markdown，并告诉我哪些命令实际验证过。
 
-## 可复现的示例
+## 一次完整的优化（8 步）
 
-在仓库根目录运行。每份输入用新的工作目录，放在输入目录之外，避免旧改写稿或图表混入。
+1. **盘点原稿**。`note-kit extract 原稿 -o work`；读 `work/intake.json` 的 `limitations` 与 `work/outline.json`，每条限制都要写进最终报告。长文/多文件/HTML/DOCX/PPTX/PDF/图片，再读 [`references/intake.md`](.agents/skills/note-optimize/references/intake.md)。
+2. **切分**。`note-kit chunk work [--type …]`；读 `chunk_plan.json`。第一次生成前可运行 `note-kit status work` 看下一步。
+3. **大纲审核**。按 [大纲提示词](prompts/01-outline-audit.md) 处理 `outline_report.json`；原 ID 必须各出现一次；删除要显式 `delete`，新增要 `add` 并有独立稿。
+4. **逐节改写**。按 [改写提示词](prompts/02-unit-rewrite.md) 与 [改写手册](templates/rewrite-playbook.md) 处理 `work/slices/`。每单元保存两份文件：
+   - `work/rewrite/<unit_id>.md` — 成品正文
+   - `work/report/<unit_id>.json` — **证据账本**（见下）
+   然后运行 `note-kit reports work`。
+5. **复核图片**。`note-kit figures work --verbose` → 按 [图片提示词](prompts/03-figure-review.md) 核对。重画时 `note-kit themes work/themes`，在 `work/html/` 写 HTML，再 `note-kit render work/html -o work/figures`。
+6. **装配、复核**。`note-kit assemble work -o notes-v2` 原子写出 `notes.md` + `manifest.json`（含 `notes_sha256`、输入哈希），上一次成品保留为 `notes-v2.prev/`。要 PDF/DOCX 加 `--pdf` / `--docx`。
+7. **校验 + 门禁**。`note-kit validate notes-v2/notes.md -o notes-v2/validate.json [--strict]` 产生带 `target_sha256` 的报告；`note-kit gate notes-v2/notes.md --report notes-v2/validate.json [--strict]` 确认它属于当前产物、未被改过。缺报告、旧报告、指纹不符 → 单独跑 validate 也不算通过。
+8. **验收**。按 [`references/verify.md`](.agents/skills/note-optimize/references/verify.md) 与 [读者测试](prompts/04-novice-test.md) 做隔离测试；按 [报告模板](templates/audit-report-template.md) 写实测、模拟与未核实项。
 
-```bash
-./tools/note-kit where
-./tools/note-kit extract fixtures/git-notes-broken/notes.md -o work
-./tools/note-kit chunk work --type mixed
-./tools/note-kit figures work --verbose
-./tools/note-kit assemble work -o notes-v2
-./tools/note-kit validate notes-v2/notes.md -o notes-v2/validate.json
+> 门禁：`非零退出永远不是成功`。读 `rule / where / problem / fix` → 改对应层 → 重验；修复不超过 2 轮（图 3 轮）。没有验证过的内容写「待核实」。
+
+## 证据账本（work/report/<unit_id>.json）
+
+每个改写单元必须有一份，和 `work/rewrite/<unit_id>.md` 成对：
+
+```json
+{
+  "schema_version": 1,
+  "unit_id": "u-01-01",
+  "note_type": "reference",
+  "actions": ["rewrite"],
+  "fixed_errors": [{
+    "severity": "P0",
+    "evidence": "原句",
+    "source": "官方文档 URL / 版本 / 访问日期",
+    "status": "verified",
+    "now": "修订后的写法"
+  }],
+  "removed": [{"what": "删了什么", "why": "为什么删"}],
+  "added": [{"what": "补了什么", "why": "缺什么导致任务做不成"}],
+  "unverified": [{"claim": "未能核实的说法", "why": "为什么无法核实"}]
+}
 ```
 
-**这个例子最后应返回 1**。样本故意包含把危险操作描述为非常安全的句子，应看到 `R-UNSAFE-CLAIM`。上面的命令没有改写正文。脚本负责解析、分块、图检、装配和校验，不调用大模型。要做内容修订，在装配前执行下面的编辑步骤，然后重新装配和检查。
+`status`：`verified`（对过来源）/ `observed`（隔离实跑看见）/ `inferred`（推断未验证）/ `unverified`（无法核实）。
+没有来源不得写 `verified`。结构与示例：[schemas/unit-report.schema.json](schemas/unit-report.schema.json)、[templates/unit-report-template.json](templates/unit-report-template.json)。
+`note-kit reports work [--strict]` 会检查字段与改写稿/报告配对。
 
 ## 按用途配置
 
-提取后可在 `work/profile.json` 写入以下配置。先从 `work/outline.json` 确认实际单元 ID。
+提取后可在 `work/profile.json` 写配置（先从 `work/outline.json` 确认实际单元 ID）：
 
 ```json
 {
   "title": "Git 工作笔记",
   "audience": "已掌握命令行基础的开发者",
+  "reader_prereq": "会打开终端，有一个本地 Git 仓库",
   "goal": "查找命令并判断哪些改动会被提交",
+  "task": "查看改动、暂存一个文件并提交，然后用日志确认",
+  "success_criteria": "能说出怎样确认 notes.md 的改动是否已暂存",
+  "must_keep": ["原报错文本", "版本约定", "危险操作的后果"],
+  "out_of_scope": ["远程仓库部署"],
   "domain": "programming",
   "type": "mixed",
   "unit_types": {"u-01-01": "reference", "u-01-03-03": "troubleshoot"},
@@ -48,7 +106,7 @@
 }
 ```
 
-`chunk` 写入每个单元的 `note_type`，优先级从高到低为单元覆盖、`--type`、配置中的 `type`、默认 `mixed`。续片继承原单元设置，可单独覆盖。类型用于指导编辑，脚本不会自动推断读者水平。`audience`、`goal` 和 `domain` 供审核者阅读，`title` 和 `toc` 控制装配。
+`reader_prereq` / `task` / `success_criteria` / `must_keep` / `out_of_scope` 是**任务契约**的新字段：写给审核者和改写者看，越具体，改写的取舍越稳定。`audience`、`goal`、`domain` 也供审核者阅读；`title` 和 `toc` 控制装配。类型用于指导编辑，脚本不会自动推断读者水平。
 
 | 类型 | 用途 | 验收重点 |
 |---|---|---|
@@ -62,46 +120,69 @@
 | retrospective | 复盘 | 当时的证据、选择和后续行动 |
 | mixed | 混合 | 逐节选择任务 |
 
-`light`、`standard`、`deep` 对应输入正文原始字符数小于 600、600 至 2000、大于 2000。它们只描述规模。`--max-chars` 是切片预算，默认 3000 汉字当量，完整代码块、表格等可超出。相邻且保留的续片会拼回原节。无需按字数拆成多章，也没有固定的 Token、练习或扩写配额。
-
-## 编辑步骤
-
-1. **盘点原稿。** 对照输入清单、`work/intake.json` 的限制和 `outline.json`。短笔记可通读，长材料结合相关原文核对依赖。详见 [note-intake](.agents/skills/note-intake/SKILL.md)。
-2. **核对大纲。** 用 [大纲提示词](prompts/01-outline-audit.md) 审查 `chunk_plan.json` 中的全部 ID。保持原顺序时无需额外文件。改序时写 `work/outline_report.json`。删除须显式标记 `delete`，新增须提供 `add` 和对应稿件。遗漏、重复或缺稿会阻止装配。
-3. **逐节编辑。** 按 [改写提示词](prompts/02-unit-rewrite.md) 和 [改写手册](templates/rewrite-playbook.md) 处理 `work/slices/`。把返回的 `rewritten` 字符串保存到 `work/rewrite/<unit_id>.md`，纠错依据另存报告。无改写稿的原单元回退到切片。保留环境、版本、经验、完整示例和必要重复。核对 [领域清单](rubric/domains) 时跳过范围外条目。
-4. **复核图片。** 从 `work/figure_verdicts.json` 定位可疑图片。尺寸、深色比例和重复哈希仅用于初筛，按 [图片提示词](prompts/03-figure-review.md) 检查语义和实际清晰度。重画时运行 `./tools/note-kit themes work/themes`，在 `work/html/` 写 HTML，执行 `./tools/note-kit render work/html -o work/figures`。同名新图优先于原图，检查裁切、字体和箭头方向。
-5. **装配与复核。** 运行示例最后两条命令。需要时给 assemble 加 `--pdf` 或 `--docx`。核对 `manifest.json` 与源文，查看导出效果。另行迁移相对链接的附件，复查重复标题锚点、跨节图号引用及目标阅读器的显示。
-6. **验收任务。** 按 [读者测试](prompts/04-novice-test.md) 隔离答案并换例子测试。没有自测题也可以按用途验收。用 [报告模板](templates/audit-report-template.md) 记录实测、模拟和未核实项。原始报告和写作成品分开保存。
+`light` / `standard` / `deep` 只描述输入规模（<600 / 600–2000 / >2000 字符）。`--max-chars` 是切片预算，默认 3000 汉字当量，完整代码块、表格等可超出。相邻且保留的续片会拼回原节。无需按字数拆成多章，也没有固定的 Token、练习或扩写配额。
 
 ## 校验结果怎么读
 
 | 模式 | 返回 1 的条件 |
 |---|---|
-| 默认 | 存在 P0 或 P1 |
-| `--strict` | 存在 P0、P1 或 P2 |
+| `validate` 默认 | 存在 P0 或 P1 |
+| `validate --strict` | 存在 P0、P1 或 P2 |
+| `gate`（默认） | `validate` 报告不存在 / 过期 / 指纹不符 / manifest 指纹不符 / P0–P1 > 0 |
+| `gate --strict` | 在上一行基础上还要求 P2 = 0 |
 
-P3 仅供参考，完整明细用 `-o` 写入 JSON。没有可检查文件时返回参数错误。脚本检查部分结构、本地资源、代码围栏、目录和练习核对方式。风险规则仅匹配少数 Git 命令附近的明确安全承诺，可能误报或漏报。脚本通过无法证明操作安全、外链可达、事实无误或真实读者已学会。
+`validate` 报告记 `schema_version`、`ruleset_version`、`target_sha256`、`file_sha256`、`generated_at`、`strict`、`severity`、`issues`。
+`gate` 只在报告**属于当前 notes.md** 时放行。`validate` 通过无法证明操作安全、外链可达、事实无误或真实读者已学会。
+`--no-fingerprint` 只用于诊断，不能用于 release。
+
+P3 仅供参考（`N-SPEECHY-OPEN`、`N-SKELETON-UNIFORM` 等口味类规则都在 P3，不阻断）。P2 里唯一与自测相关的是 `N-SELFTEST-NO-ANSWER`（有题没答案）。按 `rubric/gate.md` 复核，保留误报记录，不要为了消灭提示而改坏内容。
+
+## 设计原则与边界
+
+- [POSITIONING.md](POSITIONING.md)：北极星、设计原则、非目标、不适用场景、新能力准入 5 问。
+- [rubric/gate.md](rubric/gate.md)：验收标准的唯一 owner。
+- [docs/ownership.md](docs/ownership.md)：规则 → owner → 加载集；提示词分层与预算。
+- [docs/prompt-budget.json](docs/prompt-budget.json)：预算清单；`note-kit audit` 检查断链、重复行与超预算。
+
+**不适用于**：只要摘要、只要翻译、只要排版、没有原文依据却要“核实”、需要专业资质结论的场景。
 
 ## 环境与支持范围
 
-建议 Python 3.10+，可用 `NOTE_KIT_PYTHON` 指定解释器。图像度量需要 Pillow，Word 和 PowerPoint 输入分别需要 python-docx、python-pptx。HTML 出图和 PDF 导出依赖 Chrome 或 Chromium。
+建议 Python 3.10+，可用 `NOTE_KIT_PYTHON` 指定解释器。图像度量需要 Pillow；Word 和 PowerPoint 输入分别需要 python-docx、python-pptx。HTML 出图和 PDF 导出依赖 Chrome/Chromium（可用 `DSH_CHROME` 指定路径）。
 
 | 输入 | 注意事项 |
 |---|---|
-| Markdown、纯文本、目录 | 轻量解析。无标题材料可使用文件名作为标题。复杂嵌套、行内 HTML、特殊链接需对照原稿 |
+| Markdown、纯文本、目录 | 轻量解析；无标题材料用文件名作标题；复杂嵌套、行内 HTML 需对照原稿 |
 | HTML | 核对 CSS 显示状态和图文顺序 |
 | DOCX、PPTX | 重点复核文本框、脚注、批注和演讲者备注 |
-| PDF | 使用 macOS PDFKit 提取文字层，内嵌图需提供原稿 |
-| 纯图片 | 可做图片检查，文字内容需另行识别 |
+| PDF | 用 macOS PDFKit 提取文字层；内嵌图需提供原稿 |
+| 纯图片 | 可做图片检查；文字内容需另行识别 |
+
+Windows：`tools/note-kit` 是 bash 启动器；Windows 可用 `python tools/note_kit.py <子命令>`（见 [tools/note_kit.py](tools/note_kit.py)）。
+
+## 仓库结构
+
+```
+.agents/skills/note-optimize/  唯一入口 SKILL.md + references/
+prompts/                       每一步的输入/输出契约
+rubric/                        统一验收标准 + 领域基线
+templates/                     示例、主题、改写手册
+tools/                         extract / chunk / figures / render / assemble / validate / gate / status / reports / audit
+schemas/                       证据账本的 JSON Schema
+docs/                          ownership、提示词预算、设计说明
+fixtures/                      干净 demo + 故意有错的 fixture
+tests/                         单元测试
+```
 
 ## 开发与回归
 
 ```bash
 python3 -m unittest discover -s tests -v
+./tools/note-kit audit
 ```
 
-测试通过公开启动器操作临时文件，覆盖正常笔记与故意有错的样本，无需联网或调用模型。
+CI：GitHub Actions 运行 unittest 与 prompt audit（见 `.github/workflows/tests.yml`）。
 
-## 许可
+## 版本
 
-[MIT](LICENSE)
+2.0.0（2026-12-26）。变更见 [CHANGELOG.md](CHANGELOG.md)。许可：[MIT](LICENSE)。

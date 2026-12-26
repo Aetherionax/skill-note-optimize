@@ -251,7 +251,7 @@ def main() -> int:
         for rule in r["rules"]:
             sev[rule["severity"]] = sev.get(rule["severity"], 0) + 1
 
-    payload = {"summary": summary, "severity": sev, "figures": results,
+    payload = {"schema_version": 1, "summary": summary, "severity": sev, "figures": results,
                "thresholds": {"MIN_WIDTH": MIN_WIDTH, "MIN_INK": MIN_INK,
                               "MAX_INK": MAX_INK, "MAX_ASPECT": MAX_ASPECT}}
     out = Path(args.out) if args.out else outdir / "figure_verdicts.json"

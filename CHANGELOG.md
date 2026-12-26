@@ -1,0 +1,46 @@
+# Changelog
+
+## 2.0.0 — 2026-12-26
+
+对齐「可衡量的定位 → 类型化契约 → 硬门禁 → 带指纹的交付」这套工程纪律。
+
+### 定位与入口
+- 新增 `POSITIONING.md`：一句话北极星、深度轴、五条原则、非目标、不适用场景、新能力准入 5 问。
+- 5 个并列 Skill（note-audit / note-intake / note-rubric / note-figure / note-verify）收为
+  **单一入口** `.agents/skills/note-optimize/SKILL.md` + `references/`；避免宿主 skill 路由竞争。
+- README 重写；加入 clean 的 30 秒 demo 与 broken fixture 两个入口。
+
+### 门禁与契约
+- `validate` 报告加入 `schema_version`、`ruleset_version`、`target_sha256`、`file_sha256`、`generated_at`、`strict`。
+- 新增 `note-kit gate`：验证报告属于当前 `notes.md`、ruleset 一致、manifest 指纹一致、严重度达标。
+  旧报告 / 指纹不符 / 缺 manifest 都直接失败。
+- `assemble` 改为**原子装配**：先写临时目录，成功后再整体换名；保留 `notes-v2.prev/`。
+  manifest 加 `schema_version`、`notes_sha256`、`input_hashes`、`built_at`。
+- 新增 `schema_version: 1` 到 extract / chunk / figures / render / manifest / validate 输出。
+
+### 证据账本
+- 改写现在要求 `work/report/<unit_id>.json`：`fixed_errors` 需含
+  `severity / evidence / source / now / status`，其中 `status ∈ observed|verified|inferred|unverified`。
+- 新增 `schemas/unit-report.schema.json`、`templates/unit-report-template.json`、
+  `tools/reports.py`（`note-kit reports work [--strict]`）。
+- 更新 `prompts/02-unit-rewrite.md` 的保存与自检要求。
+
+### 提示词治理
+- 新增 `docs/ownership.md`：规则 → 唯一 owner → 加载集；三层内容与强度约定。
+- 新增 `tools/prompt_audit.py` 与 `docs/prompt-budget.json`：预算、断链、重复长行；
+  `note-kit audit` 可跑，CI 中运行。
+- 去掉 references 的非标准 frontmatter 与重复的“命令怎么调”块。
+
+### 状态、跨平台、运维
+- 新增 `note-kit status work [--out notes-v2]`：从磁盘事实推导进度，写 `work/state.json`。
+- 新增 Python 启动器 `tools/note_kit.py`（Windows 可用）。
+- 新增 CI（Ubuntu + macOS 跑 unittest 和 prompt audit）、`.claude-plugin` manifests、
+  `CONTRIBUTING.md`、`README_EN.md`。
+- 新增 clean fixture `fixtures/git-notes-clean/notes.md`（30 秒 demo 用）。
+- README 的 `profile.json` 增加任务契约字段：`reader_prereq`、`task`、`success_criteria`、
+  `must_keep`、`out_of_scope`。
+
+### 测试
+- 新增 `tests/test_governance.py`：指纹、过期报告、gate、原子装配、证据账本、状态、
+  prompt audit、schema_version。
+- 全部测试在本地通过（见 `python3 -m unittest discover -s tests -v`）。

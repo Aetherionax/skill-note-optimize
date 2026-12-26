@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "unit-report.schema.json",
+  "title": "note-optimize unit report / evidence ledger",
+  "description": "work/report/<unit_id>.json 的证据账本结构。tools/reports.py 实现同一约束。",
+  "type": "object",
+  "required": ["schema_version", "unit_id", "note_type", "actions",
+               "fixed_errors", "removed", "added", "unverified"],
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": {"const": 1},
+    "unit_id": {"type": "string", "minLength": 1},
+    "note_type": {
+      "enum": ["mixed", "concept", "howto", "theory", "compare",
+               "troubleshoot", "reference", "project", "retrospective"]
+    },
+    "actions": {
+      "type": "array", "minItems": 1,
+      "items": {"enum": ["keep", "rewrite", "restructure", "rewrite+restructure", "merge", "split"]}
+    },
+    "fixed_errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "evidence", "source", "now", "status"],
+        "properties": {
+          "severity": {"enum": ["P0", "P1", "P2", "P3"]},
+          "evidence": {"type": "string", "minLength": 1},
+          "source": {"type": "string", "minLength": 1},
+          "status": {"enum": ["observed", "verified", "inferred", "unverified"]},
+          "now": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "removed": {
+      "type": "array",
+      "items": {"oneOf": [
+        {"type": "string", "minLength": 1},
+        {"type": "object", "required": ["what", "why"],
+         "properties": {"what": {"type": "string", "minLength": 1}, "why": {"type": "string", "minLength": 1}}}
+      ]}
+    },
+    "added": {"$ref": "#/properties/removed"},
+    "unverified": {
+      "type": "array",
+      "items": {"type": "object", "required": ["claim", "why"],
+                "properties": {"claim": {"type": "string", "minLength": 1}, "why": {"type": "string", "minLength": 1}}}
+    }
+  }
+}

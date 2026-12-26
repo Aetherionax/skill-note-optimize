@@ -1,8 +1,3 @@
----
-name: note-audit
-description: 审核、纠错或重构学习笔记、技术教程、速查、排错记录、项目复盘及混合知识库，按受众检查内容、顺序、图文与可操作性。
----
-
 # 笔记审核与重构
 
 统一依据为工具包根目录的 `rubric/gate.md`。下文用 `note-kit` 表示该目录下的 `tools/note-kit`，在其他目录可用绝对路径调用。
@@ -32,7 +27,7 @@ note-kit extract 原稿.md -o work
 
 ## 3. 图文与装配
 
-有图时运行 `note-kit figures work --verbose`，按 note-figure 和 `prompts/03-figure-review.md` 核对关键图。保留真实操作界面与必要的重复引用。重画时先运行 `note-kit themes work/themes`，保存 HTML/SVG 源文件，用 `note-kit render work/html -o work/figures` 渲染并复核。
+有图时运行 `note-kit figures work --verbose`，按 `references/figure.md` 和 `prompts/03-figure-review.md` 核对关键图。保留真实操作界面与必要的重复引用。重画时先运行 `note-kit themes work/themes`，保存 HTML/SVG 源文件，用 `note-kit render work/html -o work/figures` 渲染并复核。
 
 ```bash
 note-kit assemble work -o notes-v2
@@ -43,4 +38,4 @@ note-kit validate notes-v2/notes.md -o notes-v2/validate.json
 
 ## 4. 验收
 
-执行 note-verify。按 `templates/audit-report-template.md` 记录范围、证据、结论和未验证项。若发现遗漏，修正对应步骤再装配和复验。禁止以篇幅、脚本绿灯或模拟答题率代替质量判断。
+执行 `references/verify.md`。按 `templates/audit-report-template.md` 记录范围、证据、结论和未验证项。若发现遗漏，修正对应步骤再装配和复验。禁止以篇幅、脚本绿灯或模拟答题率代替质量判断。

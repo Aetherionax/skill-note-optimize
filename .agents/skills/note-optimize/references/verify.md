@@ -1,8 +1,3 @@
----
-name: note-verify
-description: 校验成品笔记的完整性、链接、图片与代码，按读者任务验收，记录实测、模拟阅读和未核实范围。
----
-
 # 交付检查
 
 1. 按工具包 `rubric/gate.md` 确定读者任务。对比原始文件、intake.json、chunk_plan.json、目标大纲和 manifest.json。每个删改都可追溯。检查续片、代码、图注、附件和原始报错，特别注意格式转换丢失的信息。

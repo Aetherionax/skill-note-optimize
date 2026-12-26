@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "unit_id": "u-01-01",
+  "note_type": "reference",
+  "actions": ["rewrite"],
+  "fixed_errors": [
+    {
+      "severity": "P0",
+      "evidence": "抄下原稿里的原句",
+      "source": "来源：官方文档 URL / 版本 / 访问日期，或隔离实跑的环境和结果",
+      "status": "verified",
+      "now": "改后的句子或字段"
+    }
+  ],
+  "removed": [{"what": "删了什么", "why": "为什么删"}],
+  "added": [{"what": "补了什么", "why": "缺什么导致任务做不成"}],
+  "unverified": [{"claim": "未能核实的说法", "why": "为什么无法核实"}]
+}

@@ -28,12 +28,23 @@
 from __future__ import annotations
 
 import argparse
+import atexit
+import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
+
+SCHEMA_VERSION = 1
+TOOL_VERSION = "2.0.0"
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 CN = "零一二三四五六七八九十"
 
@@ -423,8 +434,13 @@ def main() -> int:
     args = ap.parse_args()
 
     work = Path(args.work).expanduser().resolve()
-    out = Path(args.outdir).expanduser().resolve()
-    out.mkdir(parents=True, exist_ok=True)
+    final_out = Path(args.outdir).expanduser().resolve()
+    final_out.parent.mkdir(parents=True, exist_ok=True)
+    # 原子装配：先在同一个磁盘的临时目录里写完整成品，成功后再整体换名。
+    # 中途异常不会破坏上一份好产物；上一次的成品保留为 <out>.prev。
+    stage = Path(tempfile.mkdtemp(prefix=f".{final_out.name}.stage-", dir=str(final_out.parent)))
+    atexit.register(shutil.rmtree, stage, True)
+    out = stage
 
     plan = json.loads((work / "chunk_plan.json").read_text(encoding="utf-8"))
     rewrites = collect_rewrites(work, plan)
@@ -520,21 +536,44 @@ def main() -> int:
 
     notes = out / "notes.md"
     notes.write_text(md, encoding="utf-8")
+    notes_sha = _sha256(notes)
 
-    result = {"notes": str(notes), "units": len(manifest),
+    result = {"schema_version": SCHEMA_VERSION,
+              "tool": "note-kit assemble",
+              "tool_version": TOOL_VERSION,
+              "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+              "notes": str(final_out / "notes.md"),
+              "notes_sha256": notes_sha,
+              "units": len(manifest),
               "chars": len(md), "figures_copied": len(copied),
+              "input_hashes": {
+                  "chunk_plan_sha256": _sha256(work / "chunk_plan.json"),
+                  "outline_report_sha256": _sha256(work / "outline_report.json")
+                  if (work / "outline_report.json").exists() else None,
+                  "profile_sha256": _sha256(work / "profile.json")
+                  if (work / "profile.json").exists() else None,
+              },
               "manifest": manifest}
     if args.pdf:
         pdf = run_pdf(notes, out)
-        result["pdf"] = str(pdf) if pdf else None
+        result["pdf"] = str(final_out / pdf.name) if pdf else None
         if pdf:
             print(f"PDF -> {pdf}")
     if args.docx:
-        result["docx"] = make_docx(md, out / "notes.docx", fig_dir)
+        result["docx"] = str(final_out / "notes.docx")
+        make_docx(md, out / "notes.docx", fig_dir)
 
     (out / "manifest.json").write_text(json.dumps(result, ensure_ascii=False, indent=2),
                                        encoding="utf-8")
-    print(f"装配 {len(manifest)} 单元 / {len(md)} 字符 / 图 {len(copied)} -> {notes}")
+
+    # 原子换名：现有成品 -> <out>.prev；stage -> 成品。
+    prev = final_out.with_name(final_out.name + ".prev")
+    if final_out.exists():
+        if prev.exists():
+            shutil.rmtree(prev) if prev.is_dir() else prev.unlink()
+        final_out.rename(prev)
+    stage.rename(final_out)
+    print(f"装配 {len(manifest)} 单元 / {len(md)} 字符 / 图 {len(copied)} -> {final_out / 'notes.md'}")
     return 0
 
 

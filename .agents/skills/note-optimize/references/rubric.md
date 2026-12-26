@@ -1,8 +1,3 @@
----
-name: note-rubric
-description: 按受众、笔记用途与任务证据审核知识点，定位缺漏和事实错误，按需对照岗位或课程要求。
----
-
 # 内容审核
 
 先读工具包的 `rubric/gate.md` 和 `templates/unit-template.md`。按单元任务选择适用检查。范围以用户要求为准。把读者已知条件、任务、成功判据和限制写清楚。
