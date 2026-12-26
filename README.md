@@ -181,7 +181,7 @@ python3 -m unittest discover -s tests -v
 ./tools/note-kit audit
 ```
 
-CI：GitHub Actions 运行 unittest 与 prompt audit（见 `.github/workflows/tests.yml`）。
+本项目不配置 CI/CD；请本地运行以上命令验证。
 
 ## 版本
 

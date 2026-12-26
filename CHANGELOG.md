@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 2026-12-27
+
+- 移除 GitHub Actions CI（删除 `.github/workflows/tests.yml`）；本项目不配置 CI/CD，
+  `python3 -m unittest discover -s tests -v` 与 `./tools/note-kit audit` 仍在本地运行。
+
 ## 2.0.0 — 2026-12-26
 
 对齐「可衡量的定位 → 类型化契约 → 硬门禁 → 带指纹的交付」这套工程纪律。
@@ -28,14 +33,14 @@
 ### 提示词治理
 - 新增 `docs/ownership.md`：规则 → 唯一 owner → 加载集；三层内容与强度约定。
 - 新增 `tools/prompt_audit.py` 与 `docs/prompt-budget.json`：预算、断链、重复长行；
-  `note-kit audit` 可跑，CI 中运行。
+  `note-kit audit` 可在本地运行。
 - 去掉 references 的非标准 frontmatter 与重复的“命令怎么调”块。
 
 ### 状态、跨平台、运维
 - 新增 `note-kit status work [--out notes-v2]`：从磁盘事实推导进度，写 `work/state.json`。
 - 新增 Python 启动器 `tools/note_kit.py`（Windows 可用）。
-- 新增 CI（Ubuntu + macOS 跑 unittest 和 prompt audit）、`.claude-plugin` manifests、
-  `CONTRIBUTING.md`、`README_EN.md`。
+- 新增 `.claude-plugin` manifests、`CONTRIBUTING.md`、`README_EN.md`
+  （曾新增 GitHub Actions CI，后已按项目决定移除）。
 - 新增 clean fixture `fixtures/git-notes-clean/notes.md`（30 秒 demo 用）。
 - README 的 `profile.json` 增加任务契约字段：`reader_prereq`、`task`、`success_criteria`、
   `must_keep`、`out_of_scope`。
