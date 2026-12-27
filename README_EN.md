@@ -60,7 +60,9 @@ revision happens between chunk and assemble, as described below.
    then `note-kit gate notes-v2/notes.md --report notes-v2/validate.json [--strict]`. The report has
    `target_sha256`; an old report, wrong fingerprint or missing manifest makes the gate fail.
 8. **Verify delivery** — `references/verify.md`, `prompts/04-novice-test.md`,
-   `templates/audit-report-template.md`; record observed, verified, inferred and unverified separately.
+   `templates/audit-report-template.md`: first run a zero-background, page-by-page readability review
+   (every unexplained key, variable, option and symbol), then the isolated task test. Report the two
+   evidence layers, observed/verified/inferred and unverified items separately.
 
 > Non-zero exit is never success. Fix the shallowest owning layer, at most 2 rounds (3 for figures).
 > Anything you did not verify is marked "unverified".
@@ -101,6 +103,12 @@ See [schemas/unit-report.schema.json](schemas/unit-report.schema.json) and
 
 `validate` reports include `schema_version`, `ruleset_version`, `target_sha256`, `file_sha256`,
 `generated_at`, `strict`, `severity`, `issues`. `--no-fingerprint` is diagnostic only.
+
+`C-CODE-TERM-REVIEW` is a P3 candidate hint: for explicitly tagged config/CLI fences (YAML, JSON,
+TOML, INI, Dockerfile, HCL, shell, etc.) it lists keys, options, variables, enum-like values and
+`$$`/placeholders absent from prose. It never scans Java/Python source and cannot judge explanation
+quality; review each item manually. The zero-background review procedure is in
+[the reader-test prompt](prompts/04-novice-test.md).
 
 ## Design and boundaries
 

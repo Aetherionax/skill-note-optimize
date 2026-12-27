@@ -54,7 +54,7 @@
 5. **复核图片**。`note-kit figures work --verbose` → 按 [图片提示词](prompts/03-figure-review.md) 核对。重画时 `note-kit themes work/themes`，在 `work/html/` 写 HTML，再 `note-kit render work/html -o work/figures`。
 6. **装配、复核**。`note-kit assemble work -o notes-v2` 原子写出 `notes.md` + `manifest.json`（含 `notes_sha256`、输入哈希），上一次成品保留为 `notes-v2.prev/`。要 PDF/DOCX 加 `--pdf` / `--docx`。
 7. **校验 + 门禁**。`note-kit validate notes-v2/notes.md -o notes-v2/validate.json [--strict]` 产生带 `target_sha256` 的报告；`note-kit gate notes-v2/notes.md --report notes-v2/validate.json [--strict]` 确认它属于当前产物、未被改过。缺报告、旧报告、指纹不符 → 单独跑 validate 也不算通过。
-8. **验收**。按 [`references/verify.md`](references/verify.md) 与 [读者测试](prompts/04-novice-test.md) 做隔离测试；按 [报告模板](templates/audit-report-template.md) 写实测、模拟与未核实项。
+8. **验收**。按 [`references/verify.md`](references/verify.md) 与 [读者测试](prompts/04-novice-test.md)：先让零基础读者顺序通读全文并登记未解释的术语、配置键、变量和选项，再隔离答案做任务测试；按 [报告模板](templates/audit-report-template.md) 分开记录两层证据、实测、模拟与未核实项。
 
 > 门禁：`非零退出永远不是成功`。读 `rule / where / problem / fix` → 改对应层 → 重验；修复不超过 2 轮（图 3 轮）。没有验证过的内容写「待核实」。
 
@@ -136,6 +136,8 @@
 `--no-fingerprint` 只用于诊断，不能用于 release。
 
 P3 仅供参考（`N-SPEECHY-OPEN`、`N-SKELETON-UNIFORM` 等口味类规则都在 P3，不阻断）。P2 里唯一与自测相关的是 `N-SELFTEST-NO-ANSWER`（有题没答案）。按 `rubric/gate.md` 复核，保留误报记录，不要为了消灭提示而改坏内容。
+
+`C-CODE-TERM-REVIEW` 是 P3 候选提示：只从显式标记的配置/命令行代码块（YAML、JSON、TOML、INI、Dockerfile、HCL、shell 等）提取正文未出现的键、选项、变量、枚举和 `$$`/占位符，不扫描 Java/Python 等普通源码。它不判断解释质量，需逐项人工复核；零基础逐页审查见 [读者测试流程](prompts/04-novice-test.md)。
 
 ## 设计原则与边界
 

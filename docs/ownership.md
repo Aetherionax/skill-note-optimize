@@ -13,6 +13,7 @@
 | 定位、深度轴、非目标、准入 5 问 | `POSITIONING.md` | 其它地方引用 |
 | 输入格式、提取限制、切分规则 | `references/intake.md` | SKILL 路由后加载 |
 | 读者测试与交付检查 | `references/verify.md`、`prompts/04-novice-test.md` | 各自职责见下 |
+| 零基础逐页可读性审查与目标任务测试的流程 | `prompts/04-novice-test.md` | `gate.md`/`verify.md` 只写顺序与阻断条件，报告模板只给记录字段，不复述登记表 |
 | 图文审核、媒介选择、重画 HTML | `references/figure.md`、`prompts/03-figure-review.md` | 规则阈值在 figure.md |
 | 改写方法与示例 | `templates/rewrite-playbook.md`、`templates/unit-template.md` | 示例只做示例 |
 | 每一步的输入/输出 JSON 契约 | `prompts/0X-*.md` + `schemas/*.json` | 各自步骤加载 | 

@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-RULESET_VERSION = "2026-12-26.2"
+RULESET_VERSION = "2026-12-27.1"
 TOOL_VERSION = "2.0.0"
 
 CJK = r"\u3400-\u9fff"
@@ -321,6 +321,215 @@ def check_terms(text: str):
     return out
 
 
+# ---------------------------------------------------------------- 代码块可读性提示
+# 只从显式的配置/命令行代码块提取候选，绝不扫描普通源码。命中的候选如果在
+# 围栏外的正文（含行内代码、表格）里完全没有出现，就提示人工确认。它不能
+# 判断正文解释得对不对，因此是 P3 提示，不是“小白可读性通过”的证据。
+_CONFIG_LANGS = {
+    "yaml", "yml", "json", "jsonc", "json5", "toml", "ini", "cfg", "conf",
+    "properties", "env", "dotenv", "dockerfile", "containerfile", "hcl", "tf",
+    "terraform",
+}
+_CLI_LANGS = {
+    "bash", "sh", "shell", "zsh", "console", "shellsession", "fish",
+    "powershell", "ps1", "cmd", "bat",
+}
+_YAML_LANGS = {"yaml", "yml"}
+_JSON_LANGS = {"json", "jsonc", "json5"}
+_TOML_LANGS = {"toml"}
+_INI_LANGS = {"ini", "cfg", "conf", "properties", "env", "dotenv"}
+_DOCKERFILE_LANGS = {"dockerfile", "containerfile"}
+_HCL_LANGS = {"hcl", "tf", "terraform"}
+_YAML_SCALAR_LITERALS = {
+    "true", "false", "null", "yes", "no", "on", "off", "~", "default",
+}
+_ENV_UPPER_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9]*_[A-Z0-9_]+(?![A-Za-z0-9_])")
+_SPECIAL_DSL_RE = re.compile(r"\$\$|\$\{[^{}\n]+\}|\{\{[^{}\n]+\}\}")
+
+
+def _strip_code_comment(line: str) -> str:
+    """去掉行首/行尾的 # 注释（简单引号感知），保留 # 在引号里的情况。"""
+    in_single = in_double = escaped = False
+    for i, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and not in_single:
+            escaped = True
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double and (i == 0 or line[i - 1].isspace()):
+            return line[:i]
+    return line
+
+
+def _add_candidate(out: list[str], seen: set[str], token: str) -> None:
+    token = token.strip().strip("`'\"")
+    if len(token) < 2 or token in seen:
+        return
+    seen.add(token)
+    out.append(token)
+
+
+def _simple_scalar(token: str) -> str | None:
+    token = token.strip().strip("`'\"")
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]+", token):
+        return None
+    if token.lower() in _YAML_SCALAR_LITERALS:
+        return None
+    # 只为像枚举/DSL 值的记号提示，避免把项目名、口令等普通字符串当术语。
+    if "_" not in token and "-" not in token:
+        return None
+    if not (token.islower() or token.isupper()):
+        return None
+    return token
+
+
+def _extract_config_candidates(lang: str, body: str) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in body.splitlines():
+        line = _strip_code_comment(raw)
+        if not line.strip():
+            continue
+        # 各配置方言的键/字段。
+        if lang in _YAML_LANGS:
+            m = re.match(
+                r"^\s*(?:-\s+)?[\"']?([A-Za-z_][A-Za-z0-9_.-]*)[\"']?\s*:(?:\s+|$)(.*?)\s*$",
+                line,
+            )
+            if m:
+                _add_candidate(out, seen, m.group(1))
+                value = m.group(2).strip()
+                if value.startswith("[") and value.endswith("]"):
+                    for part in value[1:-1].split(","):
+                        tok = _simple_scalar(part)
+                        if tok:
+                            _add_candidate(out, seen, tok)
+                else:
+                    tok = _simple_scalar(value)
+                    if tok:
+                        _add_candidate(out, seen, tok)
+            # `environment` 的列表写法：- KEY=value。
+            m2 = re.match(r"^\s*-\s+([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
+            if m2:
+                _add_candidate(out, seen, m2.group(1))
+        elif lang in _JSON_LANGS:
+            for m in re.finditer(r'"([^"\n]{1,80})"\s*:\s*(?:"([^"\n]*)"|([^,\n}\]]+))', line):
+                key, sval, rawval = m.groups()
+                _add_candidate(out, seen, key)
+                tok = _simple_scalar(sval if sval is not None else rawval)
+                if tok:
+                    _add_candidate(out, seen, tok)
+        elif lang in _TOML_LANGS:
+            m = re.match(r"^\s*\[([^\]\s]+)\]\s*$", line)
+            if m:
+                _add_candidate(out, seen, m.group(1))
+            m = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*?)\s*$", line)
+            if m:
+                _add_candidate(out, seen, m.group(1))
+                tok = _simple_scalar(m.group(2))
+                if tok:
+                    _add_candidate(out, seen, tok)
+        elif lang in _INI_LANGS:
+            m = re.match(r"^\s*\[([^\]\s]+)\]\s*$", line)
+            if m:
+                _add_candidate(out, seen, m.group(1))
+            m = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*[:=]\s*(.*?)\s*$", line)
+            if m:
+                _add_candidate(out, seen, m.group(1))
+                tok = _simple_scalar(m.group(2))
+                if tok:
+                    _add_candidate(out, seen, tok)
+        elif lang in _DOCKERFILE_LANGS:
+            # Dockerfile 指令是行首全大写记号；忽略注释和续行。
+            m = re.match(r"^\s*([A-Z][A-Z0-9-]*)(?=\s|$)", line)
+            if m:
+                _add_candidate(out, seen, m.group(1))
+        elif lang in _HCL_LANGS:
+            m = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_-]*)\s*(?:=|:)\s*(.*?)\s*$", line)
+            if m:
+                _add_candidate(out, seen, m.group(1))
+                tok = _simple_scalar(m.group(2))
+                if tok:
+                    _add_candidate(out, seen, tok)
+        # 配置值/列表里出现的领域变量名（如镜像环境变量）。
+        for m in _ENV_UPPER_RE.finditer(line):
+            _add_candidate(out, seen, m.group(0))
+        for m in _SPECIAL_DSL_RE.finditer(line):
+            _add_candidate(out, seen, m.group(0))
+    return out
+
+
+def _extract_cli_candidates(body: str) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in body.splitlines():
+        line = _strip_code_comment(raw)
+        if not line.strip():
+            continue
+        for m in re.finditer(r"(?<![\w-])--[A-Za-z][A-Za-z0-9-]*", line):
+            _add_candidate(out, seen, m.group(0))
+        for m in re.finditer(r"(?<![\w-])-[A-Za-z][A-Za-z0-9]*(?=$|[\s=,])", line):
+            _add_candidate(out, seen, m.group(0))
+        for m in re.finditer(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*", line):
+            _add_candidate(out, seen, m.group(0))
+        for m in re.finditer(r"(?:^|\s)(?:export\s+)?([A-Z][A-Z0-9_]{1,})=", line):
+            _add_candidate(out, seen, m.group(1))
+        for m in _ENV_UPPER_RE.finditer(line):
+            _add_candidate(out, seen, m.group(0))
+        for m in _SPECIAL_DSL_RE.finditer(line):
+            _add_candidate(out, seen, m.group(0))
+    return out
+
+
+def _candidate_in_prose(token: str, prose: str) -> bool:
+    pattern = r"(?<![A-Za-z0-9_])" + re.escape(token) + r"(?![A-Za-z0-9_])"
+    return re.search(pattern, prose) is not None
+
+
+def check_code_terms(fences, text: str):
+    """提示可能是未解释的配置键、命令行选项、变量和 DSL 枚举。
+
+    只在有显式语言标记的配置/命令行代码块中提取；Java/Python 等源码不扫描。
+    候选若在围栏外正文（含行内代码、表格）完全没出现，则列为待人工确认。
+    这是可复核的提示：正文解释质量、同一词语的首次出现位置与是否正确，仍由
+    `prompts/04-novice-test.md` 的零基础逐页审查核验。
+    """
+    out = []
+    lines = text.split("\n")
+    for fence in fences:
+        start = fence["line"] - 1
+        for i in range(start, min(len(lines), start + fence["lines"] + 2)):
+            lines[i] = ""
+    prose = "\n".join(lines)
+    for fence in fences:
+        lang = (fence.get("lang") or "").strip().lower().lstrip(".")
+        if not lang:
+            continue
+        if lang in _CONFIG_LANGS:
+            candidates = _extract_config_candidates(lang, fence["body"])
+        elif lang in _CLI_LANGS:
+            candidates = _extract_cli_candidates(fence["body"])
+        else:
+            continue
+        missing = [c for c in candidates if not _candidate_in_prose(c, prose)]
+        if not missing:
+            continue
+        shown = "、".join(f"`{c}`" for c in missing[:24])
+        more = f" 等共 {len(missing)} 个" if len(missing) > 24 else ""
+        out.append(issue(
+            "C-CODE-TERM-REVIEW", "P3", f"L{fence['line']}",
+            f"代码块中的配置键/命令选项/变量未在正文出现：{shown}{more}",
+            "逐项确认首次出现是否有就地白话解释（含义、谁读取、如何取值/对应）；"
+            "逐行注释不能替代读者能看懂的说明，也不能单凭本提示判为未解释",
+        ))
+    return out
+
+
 # ---------------------------------------------------------------- 噪声检测
 # 说话式开场：只抓"纯过渡"，不抓"有指代内容的引导"。
 # "下面这张表列出三种状态"是有用的（告诉读者下面是什么），
@@ -578,6 +787,7 @@ def main() -> int:
         issues += check_titles(headings)
         issues += check_content(blocks, fences, f)
         issues += check_figures(images, blocks, base, text)
+        issues += check_code_terms(fences, text)
         # 保持行号，避免把示例中的链接、标题和自测识别为正文。
         lines = text.split("\n")
         for fence in fences:

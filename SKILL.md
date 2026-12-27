@@ -48,7 +48,7 @@ metadata:
 | 5 图片 | `note-kit figures work --verbose` → 按 `prompts/03-figure-review.md` | 需重画时先 `note-kit themes work/themes`，在 `work/html/` 写 HTML，再 `note-kit render work/html -o work/figures`。门禁见 `references/figure.md` |
 | 6 装配 | `note-kit assemble work -o notes-v2`（可选 `--pdf --docx`） | 原子写出 `notes.md` 与 `manifest.json`；保留上一版 `notes-v2.prev/`。manifest 记 `notes_sha256` |
 | 7 校验 | `note-kit validate notes-v2/notes.md -o notes-v2/validate.json [--strict]` | **必须**用当前产物生成 report；`note-kit gate notes-v2/notes.md --report notes-v2/validate.json [--strict]` 验证报告 |
-| 8 验收 | 按 `references/verify.md`、`prompts/04-novice-test.md` | `templates/audit-report-template.md`；实测、模拟、未核实分开写 |
+| 8 验收 | 按 `references/verify.md`、`prompts/04-novice-test.md` | 先做零基础逐页可读性审查，再做目标任务测试；按 `templates/audit-report-template.md` 分开写两层证据，实测、模拟、未核实分开写 |
 
 ### 阶段门禁
 
@@ -60,6 +60,7 @@ metadata:
 - **反复出现的同类 warning**：回改 prompt/template，而不是把 warning 升级成 error。
 - **早校准**：对前 2–3 个代表单元先完整审一遍再批量改写。发现系统性问题先改提示词或模板。
 - **没验证就写「待核实」**：脚本通过不证明事实正确、外链可达或真实读者学会。
+- **先可读、再任务**：零基础读者若必须靠未解释的术语、配置键、变量或命令选项才能读懂主流程，先修订；有经验模型答对任务不能反推正文可读。
 
 ## 4. 只有审核（audit-only）
 

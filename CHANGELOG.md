@@ -2,6 +2,16 @@
 
 ## Unreleased — 2026-12-27
 
+- **修复小白读者测试缺口**：把 `prompts/04-novice-test.md` 拆成“零基础逐页可读性审查”和
+  “目标任务测试”两层，明确顺序阅读、禁止用领域既有知识补全、逐项登记未解释的术语/配置键/
+  领域变量名/CLI 选项/DSL 符号，区分“材料直接解释”与“凭既有知识”。命中有经验模型做对题
+  不能反推可读性通过；模型模拟与真实读者反馈仍分开。
+- `rubric/gate.md`、`references/verify.md`、`templates/audit-report-template.md` 与
+  `SKILL.md`/README 同步：关键前置未解释可阻断核心操作时按 P1 处理，报告分列两层读者证据。
+- `validate` 新增 `C-CODE-TERM-REVIEW`（P3 候选提示，ruleset `2026-12-27.1`）：只从显式标记的
+  配置/命令行代码块通用提取配置键、CLI 选项、领域变量、枚举和 `$$`/占位符，正文未出现则提示
+  人工逐项确认；不硬编码 Docker，不扫描 Java/Python 等普通源码。增加跨领域 fixtures 与测试。
+- 按两层读者流程的必要内容更新 `docs/prompt-budget.json` 中 4 个提示词文件的防膨胀上限。
 - 移除 GitHub Actions CI（删除 `.github/workflows/tests.yml`）；本项目不配置 CI/CD，
   `python3 -m unittest discover -s tests -v` 与 `./tools/note-kit audit` 仍在本地运行。
 
