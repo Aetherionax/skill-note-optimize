@@ -78,7 +78,7 @@ PYEOF
   status)    exec "$PY" "$KIT/tools/state.py" "$@" ;;
   reports)   exec "$PY" "$KIT/tools/reports.py" "$@" ;;
   audit)     exec "$PY" "$KIT/tools/prompt_audit.py" "$@" ;;
-  version)   echo "note-kit 2.0.0 (schema 1, ruleset 2026-12-27.2)" ;;
+  version)   echo "note-kit 2.0.0 (schema 1, ruleset 2026-12-27.3)" ;;
   themes)
     # 把主题复制到用户工作目录，供 work/html/ 里的图外链引用
     dest="${1:-themes}"

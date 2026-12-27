@@ -78,7 +78,7 @@ def main(argv: list[str]) -> int:
     if cmd == "themes":
         return _themes(rest[0] if rest else None)
     if cmd == "version":
-        print("note-kit 2.0.0 (schema 1, ruleset 2026-12-27.2)")
+        print("note-kit 2.0.0 (schema 1, ruleset 2026-12-27.3)")
         return 0
     if cmd not in SUB:
         print(f"未知子命令: {cmd}\n可用: where | {' | '.join(sorted(SUB))} | themes | version",

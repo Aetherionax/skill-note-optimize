@@ -83,6 +83,42 @@ class StructureTests(unittest.TestCase):
         report = self.validate(md, 0, True)
         self.assertNotIn("S-NUM-PARENT", report["by_rule"])
 
+    def test_overview_goal_and_outcomes_duplication_is_flagged(self):
+        md = (
+            "# Docker 入门\n\n"
+            "> 目标：先学会工作中常用的镜像、容器、挂载、网络、Compose 和简单 Dockerfile，"
+            "不追求内核或生产运维深度。\n\n"
+            "**读前须知**\n\n"
+            "- 需要会基本终端操作。\n\n"
+            "**学完能做什么**\n\n"
+            "- 拉镜像、跑容器、映射端口。\n"
+            "- 用目录挂载或命名卷保存数据。\n"
+            "- 用 Compose 启停一个 MySQL + WordPress 小项目。\n"
+            "- 写一个简单 Dockerfile，把 Java 程序打进镜像。\n\n"
+            "## 一、介绍\n\n"
+            "正文。\n"
+        )
+        report = self.validate(md, 1, True)
+        self.assertIn("N-DUP-OVERVIEW", report["by_rule"])
+        issue = next(i for i in report["issues"] if i["rule"] == "N-DUP-OVERVIEW")
+        self.assertEqual(issue["severity"], "P2")
+        self.assertIn("学完能做什么", issue["problem"])
+
+    def test_goal_and_outcomes_with_distinct_content_pass(self):
+        md = (
+            "# DNS 排错\n\n"
+            "> 目的：定位内网 DNS 解析失败的原因。\n\n"
+            "**读前须知**\n\n"
+            "- 前两章是基础，最后一章选看。\n\n"
+            "**学完能做什么**\n\n"
+            "- 用 dig 区分 NXDOMAIN 与超时。\n"
+            "- 按 resolv.conf、防火墙、上游服务器的顺序缩小范围。\n\n"
+            "## 一、现象\n\n"
+            "正文。\n"
+        )
+        report = self.validate(md, 0, True)
+        self.assertNotIn("N-DUP-OVERVIEW", report["by_rule"])
+
 
 if __name__ == "__main__":
     unittest.main()

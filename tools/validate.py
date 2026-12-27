@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-RULESET_VERSION = "2026-12-27.2"
+RULESET_VERSION = "2026-12-27.3"
 TOOL_VERSION = "2.0.0"
 
 CJK = r"\u3400-\u9fff"
@@ -716,6 +716,122 @@ def check_noise(text: str, path: Path, headers: list[dict]):
     return out
 
 
+# ---------------------------------------------------------------- 卷首目标重复
+OVERVIEW_CUES = re.compile(r"目标|目的|定位|学完|读完|你将|收获|能做什么|学到什么|预期成果|学习成果")
+OVERVIEW_STOP = {
+    "目标", "目的", "定位", "学完", "读完", "能做什么", "学到什么", "学习", "学会",
+    "你将", "收获", "预期", "成果", "可以", "需要", "工作", "常用", "简单", "基础",
+    "进行", "使用", "掌握", "了解", "不追求", "深度",
+}
+
+
+def _overview_tokens(s: str) -> set[str]:
+    """卷首重复检测只比内容关键词：中文二元词 + 英文标识符。"""
+    s = re.sub(r"`[^`]*`", "", s).lower()
+    zh = re.findall(r"[\u4e00-\u9fff]", s)
+    bigrams = {"".join(zh[i:i + 2]) for i in range(len(zh) - 1)}
+    words = set(re.findall(r"[a-z][a-z0-9+#._-]{1,}", s))
+    return (bigrams | words) - OVERVIEW_STOP
+
+
+def check_overview_duplicates(text: str):
+    """检查卷首『目标/目的』与『学完能做什么』等两套清单是否换词重复。"""
+    lines = text.splitlines()
+    # 卷首范围：从开头到第一个非目录、非目标/成果类的 H2 之前。
+    front_end = len(lines)
+    for idx, line in enumerate(lines):
+        m = re.match(r"^##\s+(.*?)\s*$", line)
+        if not m:
+            continue
+        title = m.group(1).strip()
+        if title in {"目录", "Contents"}:
+            front_end = idx
+            break
+        if not OVERVIEW_CUES.search(title):
+            front_end = idx
+            break
+
+    blocks = []
+    i = 0
+    while i < front_end:
+        st = lines[i].strip()
+        if not st or st.startswith("```") or st.startswith("~~~"):
+            i += 1
+            continue
+        label = None
+        if re.match(r"^#{1,6}\s+", st):
+            label = re.sub(r"^#{1,6}\s+", "", st)
+        elif st.startswith(">"):
+            label = re.sub(r"^>\s?", "", st)
+        else:
+            m = re.fullmatch(r"\*\*([^*\n]{1,32})\*\*[：:]?", st)
+            if m:
+                label = m.group(1)
+            elif len(st) <= 32 and st.endswith(("：", ":")):
+                label = st
+        if not label or not OVERVIEW_CUES.search(label):
+            i += 1
+            continue
+
+        start_line = i + 1
+        body = []
+        if st.startswith(">"):
+            j = i
+            while j < front_end and lines[j].strip().startswith(">"):
+                body.append(lines[j].strip().lstrip(">").strip())
+                j += 1
+        elif re.match(r"^#{1,6}\s+", st):
+            body.append(label)
+            j = i + 1
+            while j < front_end:
+                t = lines[j].strip()
+                if re.match(r"^#{1,6}\s+", t) or re.fullmatch(r"\*\*[^*\n]{1,32}\*\*[：:]?", t):
+                    break
+                if t:
+                    body.append(t)
+                j += 1
+        else:
+            body.append(label)
+            j = i + 1
+            while j < front_end and not lines[j].strip():
+                j += 1
+            if j < front_end and re.match(r"^\s*(?:[-*+]|\d+[.)])\s+", lines[j]):
+                while j < front_end and lines[j].strip():
+                    if not (re.match(r"^\s*(?:[-*+]|\d+[.)])\s+", lines[j]) or lines[j].startswith(("  ", "\t"))):
+                        break
+                    body.append(lines[j].strip())
+                    j += 1
+            else:
+                while j < front_end and lines[j].strip():
+                    t = lines[j].strip()
+                    if re.match(r"^#{1,6}\s+", t) or re.fullmatch(r"\*\*[^*\n]{1,32}\*\*[：:]?", t):
+                        break
+                    body.append(t)
+                    j += 1
+        toks = _overview_tokens("\n".join(body))
+        if len(toks) >= 3:
+            blocks.append((start_line, label, toks))
+        i = j
+
+    out = []
+    for a in range(len(blocks)):
+        for b in range(a + 1, len(blocks)):
+            _, lab_a, ta = blocks[a]
+            lb, lab_b, tb = blocks[b]
+            shared = ta & tb
+            coverage = len(shared) / min(len(ta), len(tb))
+            if len(shared) >= 3 and coverage >= 0.15:
+                words = "、".join(sorted(shared, key=lambda x: (-len(x), x))[:6])
+                out.append(issue(
+                    "N-DUP-OVERVIEW", "P2", f"L{lb}",
+                    f"卷首「{lab_a[:20]}」与「{lab_b[:20]}」重复声明同一组内容"
+                    f"（共同关键词：{words}；重合覆盖 {coverage * 100:.0f}%）",
+                    "合并为一处：范围/前置放“读前须知”，学习成果只列一次；"
+                    "若保留目标块，就删掉“学完能做什么”清单或改写为不重复的边界信息",
+                ))
+    return out
+
+
 # ---------------------------------------------------------------- 目录一致性
 def slugify(t: str) -> str:
     """GitHub 风格锚点。
@@ -856,6 +972,7 @@ def main() -> int:
                             "line": text[:m2.start()].count("\n") + 1,
                             "pos": m2.start()})
         issues += check_noise(text, f, hdr_pos)
+        issues += check_overview_duplicates(text)
         issues += check_toc(text)
         issues += check_selftest(text)
         for it in issues:
