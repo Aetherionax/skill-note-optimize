@@ -142,6 +142,27 @@ class GovernanceTests(unittest.TestCase):
         self.assertTrue(any("assemble" in n for n in s["next"]))
         self.assertTrue((self.base / "work/state.json").exists())
 
+    def test_reports_accepts_unit_added_by_outline(self):
+        self.command("extract", "notes.md", "-o", "work")
+        self.command("chunk", "work")
+        added = "u-extra-01"
+        (self.base / "work/rewrite").mkdir(exist_ok=True)
+        (self.base / "work/report").mkdir(exist_ok=True)
+        (self.base / f"work/rewrite/{added}.md").write_text("## 新增小节\n\n正文", encoding="utf-8")
+        report = {
+            "schema_version": 1, "unit_id": added, "note_type": "reference",
+            "actions": ["rewrite"],
+            "fixed_errors": [], "removed": [], "added": [],
+            "unverified": [],
+        }
+        (self.base / f"work/report/{added}.json").write_text(
+            json.dumps(report, ensure_ascii=False), encoding="utf-8")
+        (self.base / "work/outline_report.json").write_text(
+            json.dumps({"target": [{"unit_id": added, "level": 3,
+                                     "title": "2.1 新增小节", "action": "add"}]},
+                       ensure_ascii=False), encoding="utf-8")
+        self.command("reports", "work", "--strict")
+
     def test_prompt_audit_and_python_launcher(self):
         r = subprocess.run([str(KIT), "audit"], cwd=self.base, text=True,
                            capture_output=True)

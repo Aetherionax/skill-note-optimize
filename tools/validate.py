@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-RULESET_VERSION = "2026-12-27.1"
+RULESET_VERSION = "2026-12-27.2"
 TOOL_VERSION = "2.0.0"
 
 CJK = r"\u3400-\u9fff"
@@ -160,6 +160,57 @@ def check_structure(headings, blocks, path: Path):
                 out.append(issue("S-NUM-GAP", "P2", f"L{seq_num[i][0]} {pb}",
                                  f"小节编号不连续：{pa} 之后是 {pb}",
                                  "重排小节编号"))
+    # 父章节编号与直接子节编号应一致（如“二、安装”下用 2.1，而不是 3.1）。
+    def chapter_num(title: str):
+        cn = "一二三四五六七八九十"
+        m = re.match(r"^([一二三四五六七八九十]+)、", title)
+        if m:
+            s = m.group(1)
+            if "十" in s:
+                left, right = s.split("十", 1)
+                return (cn.index(left) + 1 if left else 1) * 10 + (cn.index(right) + 1 if right else 0)
+            return cn.index(s) + 1 if len(s) == 1 else None
+        m = re.match(r"^(\d+)\s*[.、]", title)
+        return int(m.group(1)) if m else None
+
+    for idx, h in enumerate(headings):
+        children = []
+        for nxt in headings[idx + 1:]:
+            if nxt["level"] <= h["level"]:
+                break
+            if nxt["level"] == h["level"] + 1:
+                children.append(nxt)
+        if not children:
+            continue
+        parent_no = chapter_num(h["text"])
+        child_nos = []
+        for child in children:
+            m = re.match(r"^(\d+)\.(\d+)", child["text"])
+            if m:
+                child_nos.append((int(m.group(1)), child))
+        if not child_nos:
+            continue
+        if parent_no is not None and all(no != parent_no for no, _ in child_nos):
+            bad_heads = "、".join(child["text"] for no, child in child_nos if no != parent_no)
+            out.append(issue("S-NUM-PARENT", "P2", f"L{h['line']} {h['text']}",
+                             f"父章节编号与子节编号不一致：{h['text']} 下有 {bad_heads}",
+                             "按父章节号重排直接子节的 x.1、x.2…，并同步目录和跨章引用"))
+        first = child_nos[0][1]
+        region = [b for b in blocks if h["line"] < b["line"] < first["line"]]
+        steps = 0
+        codes = 0
+        for b in region:
+            if b["type"] == "code":
+                codes += 1
+            elif b["type"] == "text":
+                steps += sum(1 for line in b["text"].splitlines()
+                             if re.match(r"^\d+[.)、]\s+", line.strip()))
+        text_chars = sum(len(b["text"]) for b in region if b["type"] == "text")
+        if steps >= 2 and codes >= 1:
+            out.append(issue("S-NUM-PREAMBLE", "P2", f"L{h['line']} {h['text']}",
+                             f"章标题到首个编号子节「{first['text']}」之间有 {steps} 个操作步骤和 {codes} 个代码块，"
+                             f"正文约 {text_chars} 字，可能漏了 x.1 编号",
+                             "把这段主要操作补成 x.1 标题并顺延后续编号；若只是导语，缩短为不含操作步骤的说明并记录理由"))
     return out
 
 

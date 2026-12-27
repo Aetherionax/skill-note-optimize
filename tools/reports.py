@@ -111,6 +111,17 @@ def main() -> int:
             unit_ids = {u["unit_id"] for u in plan.get("units", [])}
         except Exception as exc:  # noqa: BLE001
             print(f"无法读取 chunk_plan.json: {exc}")
+    # 大纲允许新增单元（action=add）；它们也有改写稿和证据账本，不能再按
+    # “不在 chunk_plan”判错。
+    outline_path = work / "outline_report.json"
+    if outline_path.exists():
+        try:
+            outline = json.loads(outline_path.read_text(encoding="utf-8"))
+            for item in outline.get("target", []):
+                if item.get("action") == "add" and item.get("unit_id"):
+                    unit_ids.add(item["unit_id"])
+        except Exception as exc:  # noqa: BLE001
+            print(f"无法读取 outline_report.json: {exc}")
     rdir = work / "report"
     rdir.mkdir(exist_ok=True) if args.strict else None
     reports = sorted(rdir.glob("*.json")) if rdir.exists() else []

@@ -139,6 +139,8 @@ P3 仅供参考（`N-SPEECHY-OPEN`、`N-SKELETON-UNIFORM` 等口味类规则都�
 
 `C-CODE-TERM-REVIEW` 是 P3 候选提示：只从显式标记的配置/命令行代码块（YAML、JSON、TOML、INI、Dockerfile、HCL、shell 等）提取正文未出现的键、选项、变量、枚举和 `$$`/占位符，不扫描 Java/Python 等普通源码。它不判断解释质量，需逐项人工复核；零基础逐页审查见 [读者测试流程](prompts/04-novice-test.md)。
 
+`S-NUM-PARENT`/`S-NUM-PREAMBLE`（P2）检查父子章节编号不一致，以及章标题到首个编号子节之间是否漏了操作步骤的编号。`C-PARA-LONG`/`C-SENT-LONG`/`T-LONG` 只是篇幅线索（P3），仍需按读者测试精简冗长重复；不能把 P3 数量或门禁通过当成“已经通俗易懂”。
+
 ## 设计原则与边界
 
 - [POSITIONING.md](POSITIONING.md)：北极星、设计原则、非目标、不适用场景、新能力准入 5 问。

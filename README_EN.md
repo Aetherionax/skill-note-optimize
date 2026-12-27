@@ -110,6 +110,11 @@ TOML, INI, Dockerfile, HCL, shell, etc.) it lists keys, options, variables, enum
 quality; review each item manually. The zero-background review procedure is in
 [the reader-test prompt](prompts/04-novice-test.md).
 
+`S-NUM-PARENT`/`S-NUM-PREAMBLE` (P2) catch mismatched parent/child numbers and procedural
+content left unnumbered before the first numbered subsection. `C-PARA-LONG`/`C-SENT-LONG`/`T-LONG`
+are only length hints (P3): review redundancy and wordiness through the reader test; a green gate
+does not prove concise, beginner-friendly prose.
+
 ## Design and boundaries
 
 - [POSITIONING.md](POSITIONING.md) — north star, design principles, non-goals, not-for scenarios, admission test.
