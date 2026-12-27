@@ -20,6 +20,9 @@
   可读性审查并逐条复核。ruleset 更新为 `2026-12-27.2`。
 - `reports` 校验接受 `outline_report` 中显式 `action=add` 的新增单元，不再把合法新增子节的
   证据账本误报为“不在 chunk_plan 里”。
+- 图示规则补“整体性、通俗性与实际例子”：状态/循环图必须是一张完整可追踪图，标题声称的
+  状态/步骤要全部出现并画出主要转移；入门图先给具体主线，不把无关主题、底层阈值或术语
+  堆进一张图。图检提示词、验收门槛、读者测试和报告模板同步增加检查项。
 - 移除 GitHub Actions CI（删除 `.github/workflows/tests.yml`）；本项目不配置 CI/CD，
   `python3 -m unittest discover -s tests -v` 与 `./tools/note-kit audit` 仍在本地运行。
 
