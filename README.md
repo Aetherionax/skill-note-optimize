@@ -32,7 +32,7 @@
 
 | 你需要 | 做法 |
 |---|---|
-| 在支持 Agent Skills 的宿主里使用 | 加载 [`.agents/skills/note-optimize/SKILL.md`](.agents/skills/note-optimize/SKILL.md)。**这是唯一入口**（旧的 note-intake / note-rubric / note-figure / note-verify 已收为它的 references） |
+| 在支持 Agent Skills 的宿主里使用 | 加载 [`SKILL.md`](SKILL.md)。**这是唯一入口**（旧的 note-intake / note-rubric / note-figure / note-verify 已收为它的 references） |
 | 直接在聊天中使用 | 复制 [单窗口提示词](prompts/00-all-in-one.md)，附原文和用途 |
 | 检查一份 Markdown | `./tools/note-kit validate 文件.md -o report.json [--strict]` |
 | 看现在到哪一步 | `./tools/note-kit status work --out notes-v2`（写 `work/state.json`） |
@@ -44,7 +44,7 @@
 
 ## 一次完整的优化（8 步）
 
-1. **盘点原稿**。`note-kit extract 原稿 -o work`；读 `work/intake.json` 的 `limitations` 与 `work/outline.json`，每条限制都要写进最终报告。长文/多文件/HTML/DOCX/PPTX/PDF/图片，再读 [`references/intake.md`](.agents/skills/note-optimize/references/intake.md)。
+1. **盘点原稿**。`note-kit extract 原稿 -o work`；读 `work/intake.json` 的 `limitations` 与 `work/outline.json`，每条限制都要写进最终报告。长文/多文件/HTML/DOCX/PPTX/PDF/图片，再读 [`references/intake.md`](references/intake.md)。
 2. **切分**。`note-kit chunk work [--type …]`；读 `chunk_plan.json`。第一次生成前可运行 `note-kit status work` 看下一步。
 3. **大纲审核**。按 [大纲提示词](prompts/01-outline-audit.md) 处理 `outline_report.json`；原 ID 必须各出现一次；删除要显式 `delete`，新增要 `add` 并有独立稿。
 4. **逐节改写**。按 [改写提示词](prompts/02-unit-rewrite.md) 与 [改写手册](templates/rewrite-playbook.md) 处理 `work/slices/`。每单元保存两份文件：
@@ -54,7 +54,7 @@
 5. **复核图片**。`note-kit figures work --verbose` → 按 [图片提示词](prompts/03-figure-review.md) 核对。重画时 `note-kit themes work/themes`，在 `work/html/` 写 HTML，再 `note-kit render work/html -o work/figures`。
 6. **装配、复核**。`note-kit assemble work -o notes-v2` 原子写出 `notes.md` + `manifest.json`（含 `notes_sha256`、输入哈希），上一次成品保留为 `notes-v2.prev/`。要 PDF/DOCX 加 `--pdf` / `--docx`。
 7. **校验 + 门禁**。`note-kit validate notes-v2/notes.md -o notes-v2/validate.json [--strict]` 产生带 `target_sha256` 的报告；`note-kit gate notes-v2/notes.md --report notes-v2/validate.json [--strict]` 确认它属于当前产物、未被改过。缺报告、旧报告、指纹不符 → 单独跑 validate 也不算通过。
-8. **验收**。按 [`references/verify.md`](.agents/skills/note-optimize/references/verify.md) 与 [读者测试](prompts/04-novice-test.md) 做隔离测试；按 [报告模板](templates/audit-report-template.md) 写实测、模拟与未核实项。
+8. **验收**。按 [`references/verify.md`](references/verify.md) 与 [读者测试](prompts/04-novice-test.md) 做隔离测试；按 [报告模板](templates/audit-report-template.md) 写实测、模拟与未核实项。
 
 > 门禁：`非零退出永远不是成功`。读 `rule / where / problem / fix` → 改对应层 → 重验；修复不超过 2 轮（图 3 轮）。没有验证过的内容写「待核实」。
 
@@ -163,7 +163,7 @@ Windows：`tools/note-kit` 是 bash 启动器；Windows 可用 `python tools/not
 ## 仓库结构
 
 ```
-.agents/skills/note-optimize/  唯一入口 SKILL.md + references/
+SKILL.md（含 references/）    唯一入口
 prompts/                       每一步的输入/输出契约
 rubric/                        统一验收标准 + 领域基线
 templates/                     示例、主题、改写手册

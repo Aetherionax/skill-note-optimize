@@ -12,7 +12,7 @@
 ### 定位与入口
 - 新增 `POSITIONING.md`：一句话北极星、深度轴、五条原则、非目标、不适用场景、新能力准入 5 问。
 - 5 个并列 Skill（note-audit / note-intake / note-rubric / note-figure / note-verify）收为
-  **单一入口** `.agents/skills/note-optimize/SKILL.md` + `references/`；避免宿主 skill 路由竞争。
+  **单一入口** `SKILL.md` + `references/`；避免宿主 skill 路由竞争。
 - README 重写；加入 clean 的 30 秒 demo 与 broken fixture 两个入口。
 
 ### 门禁与契约

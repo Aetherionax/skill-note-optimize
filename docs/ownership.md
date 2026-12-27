@@ -9,9 +9,9 @@
 |---|---|---|
 | 验收任务、严重度 P0–P3、七条每次修改都检查、自测与读者反馈 | `rubric/gate.md` | 只引用，不复述 |
 | 领域基线（programming / planning / career / general） | `rubric/domains/<domain>.md` | 按需读取 |
-| 路由、加载顺序、阶段门禁、命令顺序 | `.agents/skills/note-optimize/SKILL.md` | README 指向它 |
+| 路由、加载顺序、阶段门禁、命令顺序 | `SKILL.md` | README 指向它 |
 | 定位、深度轴、非目标、准入 5 问 | `POSITIONING.md` | 其它地方引用 |
-| 输入格式、提取限制、切分规则 | `.agents/skills/note-optimize/references/intake.md` | SKILL 路由后加载 |
+| 输入格式、提取限制、切分规则 | `references/intake.md` | SKILL 路由后加载 |
 | 读者测试与交付检查 | `references/verify.md`、`prompts/04-novice-test.md` | 各自职责见下 |
 | 图文审核、媒介选择、重画 HTML | `references/figure.md`、`prompts/03-figure-review.md` | 规则阈值在 figure.md |
 | 改写方法与示例 | `templates/rewrite-playbook.md`、`templates/unit-template.md` | 示例只做示例 |
@@ -27,7 +27,7 @@
 
 | load set | 文件 | 什么时候加载 |
 |---|---|---|
-| boot | `.agents/skills/note-optimize/SKILL.md`、`rubric/gate.md` | 每次开始 |
+| boot | `SKILL.md`、`rubric/gate.md` | 每次开始 |
 | audit | `references/audit.md`、`references/rubric.md` | 走 audit / full 路线 |
 | intake | `references/intake.md` | 长文、多文件、HTML/DOCX/PPTX/PDF/图片 |
 | figure | `references/figure.md`、`prompts/03-figure-review.md` | 有图时 |

@@ -36,7 +36,7 @@ revision happens between chunk and assemble, as described below.
 
 | Need | Use |
 |---|---|
-| A host that supports Agent Skills | `.agents/skills/note-optimize/SKILL.md` — the **single entry**; the old note-intake / note-rubric / note-figure / note-verify skill files are now its references |
+| A host that supports Agent Skills | `SKILL.md` — the **single entry**; the old note-intake / note-rubric / note-figure / note-verify skill files are now its references |
 | Chat only | Copy [prompts/00-all-in-one.md](prompts/00-all-in-one.md) and attach the note plus your goal |
 | Check Markdown | `./tools/note-kit validate FILE.md -o report.json [--strict]` |
 | See progress | `./tools/note-kit status work --out notes-v2` (writes `work/state.json`) |

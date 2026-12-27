@@ -26,8 +26,8 @@ from pathlib import Path
 SCHEMA_VERSION = 1
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 PROMPT_GLOBS = [
-    ".agents/skills/note-optimize/SKILL.md",
-    ".agents/skills/note-optimize/references/*.md",
+    "SKILL.md",
+    "references/*.md",
     "prompts/*.md",
     "rubric/gate.md",
     "rubric/domains/*.md",

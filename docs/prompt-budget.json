@@ -3,22 +3,22 @@
   "note": "估算 token 预算（CJK 字≈1、英文词≈1、符号//4）。只是防膨胀的天花板，不是目标；超出由 note-kit audit 判失败。",
   "load_sets": {
     "boot": [
-      ".agents/skills/note-optimize/SKILL.md",
+      "SKILL.md",
       "rubric/gate.md"
     ],
     "audit": [
-      ".agents/skills/note-optimize/references/audit.md",
-      ".agents/skills/note-optimize/references/rubric.md"
+      "references/audit.md",
+      "references/rubric.md"
     ],
     "intake": [
-      ".agents/skills/note-optimize/references/intake.md"
+      "references/intake.md"
     ],
     "figure": [
-      ".agents/skills/note-optimize/references/figure.md",
+      "references/figure.md",
       "prompts/03-figure-review.md"
     ],
     "verify": [
-      ".agents/skills/note-optimize/references/verify.md",
+      "references/verify.md",
       "prompts/04-novice-test.md"
     ],
     "prompt-01": [
@@ -43,12 +43,12 @@
     ]
   },
   "budgets": {
-    ".agents/skills/note-optimize/SKILL.md": 1650,
-    ".agents/skills/note-optimize/references/audit.md": 800,
-    ".agents/skills/note-optimize/references/figure.md": 1950,
-    ".agents/skills/note-optimize/references/intake.md": 1300,
-    ".agents/skills/note-optimize/references/rubric.md": 300,
-    ".agents/skills/note-optimize/references/verify.md": 400,
+    "SKILL.md": 1650,
+    "references/audit.md": 800,
+    "references/figure.md": 1950,
+    "references/intake.md": 1300,
+    "references/rubric.md": 300,
+    "references/verify.md": 400,
     "prompts/00-all-in-one.md": 500,
     "prompts/01-outline-audit.md": 400,
     "prompts/02-unit-rewrite.md": 800,
